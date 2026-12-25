@@ -194,3 +194,5 @@ pub mod io_range;
 pub mod mmio_range;
 
 pub mod elf_auxv;
+
+pub mod pci_ecam;

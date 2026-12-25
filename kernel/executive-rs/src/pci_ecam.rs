@@ -1,0 +1,1 @@
+pub fn address(base:u64,bus:u8,start:u8,end:u8,device:u8,function:u8,reg:u16)->Option<u64>{if base%1048576!=0||bus<start||bus>end||device>=32||function>=8||reg>=4096||reg%4!=0{return None}base.checked_add((u64::from(bus-start)<<20)|(u64::from(device)<<15)|(u64::from(function)<<12)|u64::from(reg))} #[test]fn edge(){assert_eq!(address(0x100000,1,1,2,0,0,0),Some(0x100000));}
