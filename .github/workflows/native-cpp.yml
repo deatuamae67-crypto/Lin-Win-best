@@ -1,0 +1,28 @@
+name: Native C++ foundation
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['native/**','.github/workflows/native-cpp.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-2025
+            flags: '-A Win32'
+          - os: windows-2025
+            flags: '-A x64'
+          - os: ubuntu-24.04
+            flags: ''
+          - os: ubuntu-24.04
+            flags: '-DCMAKE_CXX_FLAGS=-m32'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
+      - run: cmake -S native -B build ${{ matrix.flags }}
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
