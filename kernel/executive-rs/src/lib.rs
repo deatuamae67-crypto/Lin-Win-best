@@ -150,3 +150,5 @@ pub mod dhcp_message;
 pub mod ps2_keys;
 
 pub mod virtio_status;
+
+pub mod nvme_capacity;

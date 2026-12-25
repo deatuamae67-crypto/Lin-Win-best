@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn bytes(namespace:&[u8])->Result<u64,Error>{if namespace.len()<4096{return Err(Error::Invalid)}let count=u64::from_le_bytes(namespace[..8].try_into().unwrap());let index=(namespace[26]&15) as usize;if index>namespace[25] as usize{return Err(Error::Invalid)}let shift=namespace[128+index*4+2];if !(9..=16).contains(&shift)||count==0{return Err(Error::Invalid)}count.checked_mul(1u64<<shift).ok_or(Error::Invalid)}
