@@ -156,3 +156,5 @@ pub mod nvme_capacity;
 pub mod file_access;
 
 pub mod ahci_fis;
+
+pub mod nvme_read;
