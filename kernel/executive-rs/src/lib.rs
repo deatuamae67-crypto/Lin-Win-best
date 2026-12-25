@@ -100,3 +100,5 @@ pub mod net_rx;
 pub mod arp;
 
 pub mod icmp;
+
+pub mod fat_chain;
