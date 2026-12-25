@@ -35,7 +35,7 @@ static void refresh(void){
  _snwprintf_s(line,1024,_TRUNCATE,L"    DHCP: %ls | interface type: %lu",(a->Flags&IP_ADAPTER_DHCP_ENABLED)?L"enabled":L"not enabled",a->IfType);
  SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
  }
- }else SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Adapter enumeration unavailable");
+ }else {wchar_t error[128];_snwprintf_s(error,128,_TRUNCATE,L"Adapter enumeration unavailable (error %lu)",rc);SendMessageW(list,LB_ADDSTRING,0,(LPARAM)error);}
  if(buf)HeapFree(GetProcessHeap(),0,buf);
  WSACleanup();
 }
