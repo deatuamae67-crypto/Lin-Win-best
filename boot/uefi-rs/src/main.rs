@@ -73,7 +73,7 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
  if bytes>map.0.len()||stride<40||bytes%stride!=0 {halt()}
  // SAFETY: no intervening firmware calls; key belongs to the current map.
  let status=unsafe{((*boot).exit_boot_services)(image,key)};
- if status==0 {info.memory_map_bytes=bytes as u64;info.descriptor_bytes=stride as u32;info.descriptor_version=version;if !info.valid(){halt()} serial(b"INFO Lin-Win: ExitBootServices complete\n");paint(&info);halt()}
+ if status==0 {info.memory_map_bytes=bytes as u64;info.descriptor_bytes=stride as u32;info.descriptor_version=version;if !info.valid(){halt()} serial(b"INFO Lin-Win: ExitBootServices complete\n");kernel_entry(&info,&map.0[..bytes])}
  if status!=(ERROR|2) {halt()}
  }
  halt()
@@ -102,4 +102,34 @@ fn paint(info:&BootInfo){
  // SAFETY: validated GOP framebuffer extent and pixel stride; firmware mapping retained.
  unsafe{core::ptr::write_volatile((info.framebuffer+offset) as *mut u32,0x00408040)}
  }}
+}
+
+fn kernel_entry(info:&BootInfo,map:&[u8])->!{
+ use linwin_executive::{pmm::Pmm,memfs::MemFs,vfs::NeutralFs,sched::RoundRobin,Mailbox,Message};
+ // Keep firmware mappings and stack; only conventional memory is considered.
+ let mut pages=0u64;
+ let mut candidate=None;
+ for d in map.chunks_exact(info.descriptor_bytes as usize){
+ let kind=u32::from_le_bytes(d[0..4].try_into().unwrap());
+ let base=u64::from_le_bytes(d[8..16].try_into().unwrap());
+ let count=u64::from_le_bytes(d[24..32].try_into().unwrap());
+ if kind==7&&base>=4096&&base%4096==0&&count>0&&count.checked_mul(4096).and_then(|n|base.checked_add(n)).is_some(){
+ pages=pages.saturating_add(count);
+ if candidate.is_none(){candidate=Some((base,count));}
+ }}
+ if let Some((base,count))=candidate{
+ if let Ok(mut p)=Pmm::<128>::new(base){
+ if p.admit(0,count.min(128) as usize).is_ok()&&p.alloc().is_ok(){serial(b"INFO PMM metadata initialized\n");}
+ }}
+ let mut fs=MemFs::<4,256>::new();
+ if let Ok(node)=fs.create(b"boot.log"){
+ if fs.write(node,0,b"Lin-Win executive online").is_ok(){serial(b"INFO RAM filesystem initialized\n");}
+ }
+ let mut scheduler=RoundRobin::<4>::new();
+ if scheduler.add(1).is_ok()&&scheduler.next()==Some(1){serial(b"INFO scheduler selection initialized\n");}
+ let mut ipc=Mailbox::<4>::new();
+ if ipc.send(Message{opcode:1,length:0,payload:[0;64]}).is_ok()&&ipc.receive().is_ok(){serial(b"INFO IPC initialized\n");}
+ if pages>0{paint(info);}
+ serial(b"INFO executive bring-up finished; no user mode yet\n");
+ halt()
 }
