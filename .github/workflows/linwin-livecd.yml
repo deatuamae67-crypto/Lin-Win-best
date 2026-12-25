@@ -1,0 +1,66 @@
+name: LinWin experimental LiveCD
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            msvc: amd64
+          - arch: i386
+            msvc: x86
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --recursive upstream/reactos
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc }}
+      - run: |
+          $dest = "upstream/reactos/modules/livecd_extras/linwin"
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d=''}
+          foreach ($name in $probes.Keys) {
+            $argsList = @('/nologo','/W4','/MT',"tests/windows/${name}_probe.c","/Fe:$dest/${name}.exe")
+            if ($probes[$name]) { $argsList += @('/link',$probes[$name]) }
+            & cl @argsList
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
+      - run: |
+          choco install -y ninja winflexbison3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: cmake -S upstream/reactos -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/upstream/reactos/toolchain-msvc.cmake" "-DARCH=${{ matrix.arch }}" "-DCMAKE_BUILD_TYPE=Debug"
+      - run: cmake --build build --target livecd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linwin-livecd-${{ matrix.arch }}
+          path: build/livecd.iso
+          if-no-files-found: error
+          retention-days: 7
+  inspect:
+    needs: image
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [amd64, i386]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-${{ matrix.arch }}
+      - run: sudo apt-get update && sudo apt-get install -y xorriso
+      - run: |
+          xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
+          for n in behavior storage network graphics audio device system_info opengl d3d; do test -s "payload/$n.exe" || exit 1; done
+          test -s payload/run-tests.cmd
+          sha256sum livecd.iso

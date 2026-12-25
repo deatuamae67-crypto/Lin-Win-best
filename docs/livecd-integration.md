@@ -1,0 +1,2 @@
+# Experimental LiveCD
+Builds ReactOS x86 and x64 with nine LinWin native probes in extras/linwin using upstream modules/livecd_extras. The source checkout is disposable. ISO inspection verifies payload presence, not guest execution. In a disposable booted VM, locate extras/linwin/run-tests.cmd on the CD and execute manually. No automatic startup, Linux guest integration, WinRust replacement, production signing or redistribution approval yet. CI artifacts are experimental and retained seven days.
