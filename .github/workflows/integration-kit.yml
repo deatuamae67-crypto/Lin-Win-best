@@ -1,0 +1,74 @@
+name: Experimental integration kit
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/integration-kit.yml','docs/integration-kit.md','crates/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: reactos-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: kit/nt/reactos
+      - uses: actions/download-artifact@v4
+        with:
+          name: libernt-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: kit/nt/libernt
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-stable-x86-64
+          run-id: 51804495416
+          github-token: ${{ github.token }}
+          path: kit/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: winrust-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: kit/desktop
+      - run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 test --manifest-path crates/Cargo.toml
+          cargo +1.85.0 build --release --manifest-path crates/Cargo.toml
+          mkdir -p kit/tools/linux
+          cp crates/target/release/{exec-router,hardware-profile,guest-client,guest-smoke} kit/tools/linux/
+          cp docs/integration-kit.md kit/README.md
+          cp upstream/sources.lock.json kit/
+          python3 tools/release_manifest.py create kit manifest.json
+          python3 tools/release_manifest.py verify kit manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-integration-kit
+          path: |
+            kit/
+            manifest.json
+          include-hidden-files: true
+          retention-days: 7
+  windows-tools:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 test --manifest-path crates/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.85.0 build --release --manifest-path crates/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-windows-tools
+          path: |
+            crates/target/release/exec-router.exe
+            crates/target/release/hardware-profile.exe
+            crates/target/release/guest-client.exe
+          retention-days: 7
