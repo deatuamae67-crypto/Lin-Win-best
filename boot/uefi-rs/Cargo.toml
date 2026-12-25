@@ -1,0 +1,11 @@
+[package]
+name = "linwin-uefi"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+linwin-executive = { path = "../../kernel/executive-rs" }
+[profile.dev]
+panic = "abort"
+[profile.release]
+panic = "abort"
+lto = true
