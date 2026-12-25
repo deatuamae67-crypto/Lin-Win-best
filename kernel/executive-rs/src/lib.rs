@@ -136,3 +136,5 @@ pub mod dns_header;
 pub mod dns_name;
 
 pub mod dhcp_options;
+
+pub mod pcm_gain;
