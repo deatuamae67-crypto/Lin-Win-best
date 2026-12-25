@@ -226,3 +226,5 @@ pub mod tcp_options;
 pub mod ipv4_prefix;
 
 pub mod udp_checksum;
+
+pub mod dns_label_decode;
