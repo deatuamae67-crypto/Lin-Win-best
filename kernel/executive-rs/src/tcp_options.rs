@@ -1,0 +1,1 @@
+pub fn mss(mut b:&[u8])->Option<u16>{while !b.is_empty(){match b[0]{0=>return None,1=>b=&b[1..],k=>{let n=*b.get(1)? as usize;if n<2||n>b.len(){return None}if k==2{return if n==4{Some(u16::from_be_bytes([b[2],b[3]]))}else{None}}b=&b[n..];}}}None} #[test]fn valid(){assert_eq!(mss(&[1,2,4,5,180]),Some(1460));}
