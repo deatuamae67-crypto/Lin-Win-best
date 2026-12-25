@@ -228,3 +228,5 @@ pub mod ipv4_prefix;
 pub mod udp_checksum;
 
 pub mod dns_label_decode;
+
+pub mod dhcp_lease;
