@@ -264,3 +264,5 @@ pub mod apic_icr;
 pub mod deadline_ticks;
 
 pub mod nvme_doorbell;
+
+pub mod ahci_signature;
