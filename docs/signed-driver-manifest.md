@@ -1,0 +1,2 @@
+# Signed driver manifest
+Run from repository root: python -m tools.verify_signed_driver_manifest STAGING MANIFEST SIGNATURE PUBLIC_KEY. Signature is raw 64-byte Ed25519; public key is raw 32-byte Ed25519 from an independently trusted source, never accepted automatically from the package. Signature covers exact manifest bytes before JSON parsing. Requires Python and cryptography on the host. No key distribution, revocation, freshness, rollback prevention, kernel signing policy or installation authorization. Staging must remain stable and trusted. CI validation pending.
