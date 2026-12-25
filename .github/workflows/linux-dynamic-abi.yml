@@ -27,6 +27,8 @@ jobs:
           ln -s busybox root/bin/sh
           cat > probe.c <<'EOF'
           #include <unistd.h>
+          #include <pthread.h>
+          static void *worker(void *p) { return p; }
           #include <fcntl.h>
           #include <string.h>
           #include <sys/wait.h>
@@ -45,13 +47,16 @@ jobs:
               if(pid==0) _exit(17);
               int status;
               if(waitpid(pid,&status,0)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=17) return 5;
+              pthread_t thread;
+              void *result=NULL;
+              if(pthread_create(&thread,NULL,worker,b) || pthread_join(thread,&result) || result!=b) return 7;
               const char marker[]="LINWIN_ELF_ABI_READY\n";
               return write(1,marker,sizeof(marker)-1)==sizeof(marker)-1 ? 0 : 6;
           }
           EOF
-          gcc -O2 -Wall -Wextra -Werror probe.c -o root/bin/probe
+          gcc -pthread -O2 -Wall -Wextra -Werror probe.c -o root/bin/probe
           readelf -l root/bin/probe | grep 'Requesting program interpreter'
-          ldd root/bin/probe | awk '{for(i=1;i<=NF;i++) if($i ~ /^\\//) print $i}' | while read -r lib; do cp -L --parents "$lib" root; done
+          ldd root/bin/probe | awk '{for(i=1;i<=NF;i++) if(substr($i,1,1)=="/") print $i}' | while read -r lib; do cp -L --parents "$lib" root; done
           cat > root/init <<'EOF'
           #!/bin/sh
           /bin/probe
