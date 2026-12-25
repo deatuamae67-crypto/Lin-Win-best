@@ -57,6 +57,9 @@ jobs:
           'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: cmake -S upstream/reactos -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/upstream/reactos/toolchain-msvc.cmake" "-DARCH=${{ matrix.arch }}" "-DCMAKE_BUILD_TYPE=Debug"
       - run: cmake --build build --target livecd
+      - run: |
+          if (!(Test-Path build/liveimg.iso -PathType Leaf)) { throw "ReactOS liveimg.iso missing" }
+          Copy-Item build/liveimg.iso build/livecd.iso
       - uses: actions/upload-artifact@v4
         with:
           name: linwin-livecd-${{ matrix.arch }}
