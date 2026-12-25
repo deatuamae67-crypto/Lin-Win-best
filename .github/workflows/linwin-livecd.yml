@@ -2,7 +2,7 @@ name: LinWin experimental LiveCD
 on:
   push:
     branches: [foundation/dual-compatibility]
-    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**']
+    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**','tools/pe_security_gate.py']
 permissions:
   contents: read
 jobs:
@@ -30,8 +30,9 @@ jobs:
           New-Item -ItemType Directory -Force $dest | Out-Null
           $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d=''}
           foreach ($name in $probes.Keys) {
-            $argsList = @('/nologo','/W4','/MT',"tests/windows/${name}_probe.c","/Fe:$dest/${name}.exe")
-            if ($probes[$name]) { $argsList += @('/link',$probes[$name]) }
+            $argsList = @('/nologo','/W4','/MT','/GS',"tests/windows/${name}_probe.c","/Fe:$dest/${name}.exe")
+            $argsList += @('/link','/DYNAMICBASE','/NXCOMPAT')
+            if ($probes[$name]) { $argsList += $probes[$name] }
             & cl @argsList
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -46,6 +47,10 @@ jobs:
           foreach ($name in @('exec-router','hardware-profile')) {
             Copy-Item "crates/target/$target/release/$name.exe" "$dest/$name.exe"
           }
+      - run: |
+          $files = Get-ChildItem upstream/reactos/modules/livecd_extras/linwin/*.exe | ForEach-Object { $_.FullName }
+          python tools/pe_security_gate.py @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: |
           choco install -y ninja winflexbison3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
