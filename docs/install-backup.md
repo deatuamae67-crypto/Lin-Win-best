@@ -1,0 +1,2 @@
+# Staging backup primitives
+Host-only single-file content backup, same-directory temporary replacement and restoration. Exclusive backup creation prevents overwriting an existing backup. Flushes file data before replacement. Only use trusted stable staging directories and independently verified complete backups. A failed backup may leave a partial file; directory durability, permissions, ACLs, metadata, concurrent path replacement and multi-file transactions are not guaranteed. Not suitable for live system driver replacement. Journal integration and CI validation pending.
