@@ -5,9 +5,19 @@
 #include <iphlpapi.h>
 #include <wchar.h>
 static HWND list;
+static void address_line(const wchar_t *label,SOCKET_ADDRESS addr){
+ wchar_t value[128],line[256];DWORD len=128;
+ if(!addr.lpSockaddr||addr.iSockaddrLength<=0)return;
+ if(WSAAddressToStringW(addr.lpSockaddr,(DWORD)addr.iSockaddrLength,NULL,value,&len)==0){
+ _snwprintf_s(line,256,_TRUNCATE,L"    %ls: %ls",label,value);
+ SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
+}
+
 static void refresh(void){
+ WSADATA ws;
  ULONG size=0,rc; IP_ADAPTER_ADDRESSES *buf=NULL,*a; int tries;
  SendMessageW(list,LB_RESETCONTENT,0,0);
+ if(WSAStartup(MAKEWORD(2,2),&ws)){SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Winsock unavailable");return;}
  rc=GetAdaptersAddresses(AF_UNSPEC,0,NULL,NULL,&size);
  for(tries=0;rc==ERROR_BUFFER_OVERFLOW&&tries<3;tries++){
  if(!size||size>16*1024*1024)break;
@@ -16,9 +26,16 @@ static void refresh(void){
  rc=GetAdaptersAddresses(AF_UNSPEC,0,NULL,buf,&size);
  }
  if(rc==NO_ERROR&&buf){
- for(a=buf;a;a=a->Next){wchar_t line[1024];_snwprintf_s(line,1024,_TRUNCATE,L"%ls | interface %lu | status %u | MTU %lu",a->FriendlyName?a->FriendlyName:L"(unnamed)",a->IfIndex,(unsigned)a->OperStatus,a->Mtu);SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
+ for(a=buf;a;a=a->Next){wchar_t line[1024];_snwprintf_s(line,1024,_TRUNCATE,L"%ls | interface %lu | status %u | MTU %lu",a->FriendlyName?a->FriendlyName:L"(unnamed)",a->IfIndex,(unsigned)a->OperStatus,a->Mtu);SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);
+ {IP_ADAPTER_UNICAST_ADDRESS *u;IP_ADAPTER_DNS_SERVER_ADDRESS *d;
+ for(u=a->FirstUnicastAddress;u;u=u->Next)address_line(L"IP",u->Address);
+ for(d=a->FirstDnsServerAddress;d;d=d->Next)address_line(L"DNS",d->Address);
+ _snwprintf_s(line,1024,_TRUNCATE,L"    DHCP: %ls | interface type: %lu",(a->Flags&IP_ADAPTER_DHCP_ENABLED)?L"enabled":L"not enabled",a->IfType);
+ SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
+ }
  }else SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Adapter enumeration unavailable");
  if(buf)HeapFree(GetProcessHeap(),0,buf);
+ WSACleanup();
 }
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  switch(m){
