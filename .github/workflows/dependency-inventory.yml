@@ -1,0 +1,21 @@
+name: Dependency inventory
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/dependency_inventory.py > dependency-inventory.json
+      - run: python3 -m json.tool dependency-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-inventory
+          path: dependency-inventory.json
+          if-no-files-found: error
