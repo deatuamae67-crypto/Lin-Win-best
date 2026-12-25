@@ -1,2 +1,2 @@
 # Desktop launcher
-Native companion window with six fixed application shortcuts and a local clock. Launches executables by absolute sibling path without elevation. Not a replacement shell, taskbar, notification center or installer. Compilation and guest execution pending.
+Native companion window with fixed shortcuts, Start popup menu, local clock and running-process list for the most recent launch of each shortcut. Absolute sibling executable paths; no elevation. Closing the launcher does not terminate applications. Not a replacement shell or global taskbar; no notification center. Guest validation pending.
