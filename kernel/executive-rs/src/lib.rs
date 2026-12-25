@@ -130,3 +130,5 @@ pub mod ext_super;
 pub mod event_queue;
 
 pub mod pci_class;
+
+pub mod dns_header;
