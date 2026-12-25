@@ -2,6 +2,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <setupapi.h>
+#include <cfgmgr32.h>
 #include <wchar.h>
 static void refresh(HWND h) {
     HWND list=GetDlgItem(h,101);
@@ -25,15 +26,30 @@ static void refresh(HWND h) {
                 wcscpy_s(name,512,L"Unnamed device");
         }
         name[511]=0;
-        if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)name)<0)break;
+        {
+            ULONG status=0, problem=0;
+            wchar_t line[1024], instance[512]={0};
+            CONFIGRET result=CM_Get_DevNode_Status(&status,&problem,info.DevInst,0);
+            if(result==CR_SUCCESS)
+                swprintf_s(line,1024,L"%ls | status=0x%08lX | problem=%lu",name,status,problem);
+            else
+                swprintf_s(line,1024,L"%ls | status unavailable (CR=%lu)",name,(unsigned long)result);
+            if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
+            if(SetupDiGetDeviceInstanceIdW(devices,&info,instance,512,NULL)) {
+                instance[511]=0;
+                swprintf_s(line,1024,L"    Instance: %ls",instance);
+                if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
+            }
+        }
     }
     if(i==16384)SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Enumeration limit reached");
+    SendMessageW(list,LB_SETHORIZONTALEXTENT,2400,0);
     SetupDiDestroyDeviceInfoList(devices);
 }
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l) {
     switch(m) {
     case WM_CREATE:
-        if(!CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL,8,8,550,260,h,(HMENU)(INT_PTR)101,NULL,NULL))return -1;
+        if(!CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL,8,8,550,260,h,(HMENU)(INT_PTR)101,NULL,NULL))return -1;
         if(!CreateWindowW(L"BUTTON",L"Refresh",WS_CHILD|WS_VISIBLE,8,278,100,30,h,(HMENU)(INT_PTR)102,NULL,NULL))return -1;
         refresh(h);return 0;
     case WM_COMMAND:if(LOWORD(w)==102)refresh(h);return 0;
