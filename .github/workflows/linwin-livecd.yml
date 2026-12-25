@@ -3,6 +3,9 @@ on:
   push:
     branches: [foundation/dual-compatibility]
     paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**','tools/pe_security_gate.py','native/nt_limited_launch.c','crates/**']
+concurrency:
+  group: linwin-livecd-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
