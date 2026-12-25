@@ -278,3 +278,5 @@ pub mod usb_setup;
 pub mod xhci_trb;
 
 pub mod ata_identify;
+
+pub mod acpi_mcfg;
