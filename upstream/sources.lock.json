@@ -126,6 +126,24 @@
       "url": "https://github.com/unicorn-engine/unicorn.git",
       "branch": "master",
       "commit": "7c5db94191defc1e04a4f66f4eb1220903cba837"
+    },
+    {
+      "name": "xnu",
+      "url": "https://github.com/apple-oss-distributions/xnu.git",
+      "branch": "main",
+      "commit": "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea"
+    },
+    {
+      "name": "aosp-manifest",
+      "url": "https://github.com/aosp-mirror/platform_manifest.git",
+      "branch": "android-latest-release",
+      "commit": "c6f9c6e33023a58c98285685803ce4e2340d3f28"
+    },
+    {
+      "name": "crosvm",
+      "url": "https://github.com/google/crosvm.git",
+      "branch": "main",
+      "commit": "e300759657bc973f007c185acfbdec452f1b0732"
     }
   ]
 }

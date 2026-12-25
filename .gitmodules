@@ -75,3 +75,15 @@
 [submodule "upstream/unicorn"]
 	path = upstream/unicorn
 	url = https://github.com/unicorn-engine/unicorn.git
+
+[submodule "upstream/xnu"]
+	path = upstream/xnu
+	url = https://github.com/apple-oss-distributions/xnu.git
+
+[submodule "upstream/aosp-manifest"]
+	path = upstream/aosp-manifest
+	url = https://github.com/aosp-mirror/platform_manifest.git
+
+[submodule "upstream/crosvm"]
+	path = upstream/crosvm
+	url = https://github.com/google/crosvm.git
