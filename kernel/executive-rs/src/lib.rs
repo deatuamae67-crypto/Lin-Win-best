@@ -180,3 +180,5 @@ pub mod tss_descriptor;
 pub mod pit_divisor;
 
 pub mod pci_address;
+
+pub mod dma_range;
