@@ -1,0 +1,1 @@
+pub fn relative(base:u64,addend:i64)->Option<u64>{if addend>=0{base.checked_add(addend as u64)}else{base.checked_sub(addend.unsigned_abs())}} #[test]fn negative(){assert_eq!(relative(4096,-1),Some(4095));}

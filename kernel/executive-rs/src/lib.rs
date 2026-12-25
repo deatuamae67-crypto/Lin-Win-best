@@ -238,3 +238,5 @@ pub mod pcm_mix;
 pub mod syscall_filter;
 
 pub mod pe_reloc;
+
+pub mod elf_rela;
