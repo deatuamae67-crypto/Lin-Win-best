@@ -55,3 +55,23 @@
 [submodule "mesa"]
 	path = upstream/mesa
 	url = https://gitlab.freedesktop.org/mesa/mesa.git
+
+[submodule "upstream/waydroid"]
+	path = upstream/waydroid
+	url = https://github.com/waydroid/waydroid.git
+
+[submodule "upstream/darling"]
+	path = upstream/darling
+	url = https://github.com/darlinghq/darling.git
+
+[submodule "upstream/touchhle"]
+	path = upstream/touchhle
+	url = https://github.com/touchHLE/touchHLE.git
+
+[submodule "upstream/qemu"]
+	path = upstream/qemu
+	url = https://github.com/qemu/qemu.git
+
+[submodule "upstream/unicorn"]
+	path = upstream/unicorn
+	url = https://github.com/unicorn-engine/unicorn.git
