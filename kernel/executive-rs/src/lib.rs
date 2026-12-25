@@ -90,3 +90,5 @@ pub mod udp;
 pub mod windows;
 
 pub mod tcp;
+
+pub mod ethernet;
