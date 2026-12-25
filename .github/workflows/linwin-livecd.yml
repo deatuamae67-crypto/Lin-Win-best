@@ -66,6 +66,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/network_viewer.c "/Fe:$dest/network-viewer.exe" user32.lib iphlpapi.lib ws2_32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/power_manager.c "/Fe:$dest/power-manager.exe" user32.lib powrprof.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
@@ -117,6 +119,7 @@ jobs:
           test -s payload/process-viewer.exe
           test -s payload/service-viewer.exe
           test -s payload/network-viewer.exe
+          test -s payload/power-manager.exe
           test -s payload/control-center.exe
           test -s payload/storage-viewer.exe
           test -s payload/device-viewer.exe
