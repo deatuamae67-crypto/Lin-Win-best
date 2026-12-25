@@ -1,0 +1,58 @@
+name: Host to Linux VM protocol roundtrip
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['crates/guest-protocol/**', 'tools/guest_pipe_probe.py', '.github/workflows/guest-host-roundtrip.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-stable-x86-64
+          run-id: 51804495416
+          github-token: ${{ github.token }}
+          path: kernel
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 busybox-static cpio musl-tools
+      - run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          rustup target add --toolchain 1.85.0 x86_64-unknown-linux-musl
+          cargo +1.85.0 build --manifest-path crates/Cargo.toml -p guest-protocol --target x86_64-unknown-linux-musl
+          mkdir -p root/bin root/dev
+          cp crates/target/x86_64-unknown-linux-musl/debug/guest-{smoke,client} root/bin/
+          cp /bin/busybox root/bin/
+          ln -s busybox root/bin/sh
+          ln -s busybox root/bin/echo
+          cat > root/init <<'EOF'
+          #!/bin/sh
+          /bin/busybox stty -F /dev/ttyS1 raw -echo
+          echo LINWIN_SERIAL_READY
+          /bin/guest-smoke < /dev/ttyS1 > /dev/ttyS1
+          /bin/busybox poweroff -f
+          EOF
+          chmod +x root/init
+          sudo mknod root/dev/console c 5 1
+          sudo mknod root/dev/null c 1 3
+          sudo mknod root/dev/ttyS1 c 4 65
+          (cd root && find . -print0 | sudo cpio --null -o -H newc --owner=0:0 | gzip -n) > initramfs.gz
+          (cd kernel && sha256sum -c kernel.sha256)
+          mkfifo channel.in channel.out
+          crates/target/x86_64-unknown-linux-musl/debug/guest-client request > request.bin
+          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -display none -monitor none -serial stdio -serial pipe:channel -nic none -no-reboot -kernel kernel/arch/x86/boot/bzImage -initrd initramfs.gz -append 'console=ttyS0 rdinit=/init panic=1' > serial.log 2>&1 &
+          vm=$!
+          trap 'kill "$vm" 2>/dev/null || true' EXIT
+          timeout 150 python3 tools/guest_pipe_probe.py
+          crates/target/x86_64-unknown-linux-musl/debug/guest-client response < response.bin
+          wait "$vm"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guest-host-roundtrip-log
+          path: serial.log

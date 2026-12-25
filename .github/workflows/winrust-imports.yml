@@ -1,0 +1,26 @@
+name: WinRust direct PE dependencies
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tools/pe_import_inventory.py', '.github/workflows/winrust-imports.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: winrust-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+      - run: |
+          sudo apt-get update && sudo apt-get install -y binutils-mingw-w64-x86-64
+          python3 tools/pe_import_inventory.py plugin-launcher.exe --objdump x86_64-w64-mingw32-objdump > winrust-imports.json
+          cat winrust-imports.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winrust-imports
+          path: winrust-imports.json
