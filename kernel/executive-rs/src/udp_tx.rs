@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn encode(src:u16,dst:u16,data:&[u8],out:&mut[u8])->Result<usize,Error>{let n=data.len().checked_add(8).filter(|n|*n<=65507).ok_or(Error::Invalid)?;let b=out.get_mut(..n).ok_or(Error::Full)?;b[..2].copy_from_slice(&src.to_be_bytes());b[2..4].copy_from_slice(&dst.to_be_bytes());b[4..6].copy_from_slice(&(n as u16).to_be_bytes());b[6..8].fill(0);b[8..].copy_from_slice(data);Ok(n)}
