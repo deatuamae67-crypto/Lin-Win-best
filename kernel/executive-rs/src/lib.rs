@@ -168,3 +168,5 @@ pub mod rsdp;
 pub mod gdt;
 
 pub mod idt_gate;
+
+pub mod page_indices;
