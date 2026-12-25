@@ -1,0 +1,20 @@
+name: Boot probe tests
+on:
+  push:
+    branches: [validation/qemu]
+  pull_request:
+    paths:
+      - 'tools/boot_probe.py'
+      - 'tests/test_boot_probe.py'
+      - '.github/workflows/boot-probe-tests.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_boot_probe.py -v
