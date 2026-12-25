@@ -1,0 +1,1 @@
+pub fn dir64(value:u64,old:u64,new:u64)->Option<u64>{if new>=old{value.checked_add(new-old)}else{value.checked_sub(old-new)}} #[test]fn move_down(){assert_eq!(dir64(0x2100,0x2000,0x1000),Some(0x1100));}
