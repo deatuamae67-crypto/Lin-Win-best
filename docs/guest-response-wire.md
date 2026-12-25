@@ -1,0 +1,2 @@
+# Guest response v1
+Separate response direction: little-endian u32 payload length, u8 version, u64 request ID, i32 exit code, u32 stdout length, u32 stderr length, then raw stdout and stderr. Maximum payload 65536 bytes. Reject wrong request ID, malformed lengths and unknown versions. Output streaming, timeout, authentication and actual execution are separate pending features. This codec is not a security boundary.

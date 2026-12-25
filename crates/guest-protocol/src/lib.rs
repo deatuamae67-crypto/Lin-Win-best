@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod response;
 use std::io::{self, Read, Write};
 pub const MAX_FRAME: usize = 65536;
 #[derive(Debug, PartialEq, Eq)]
