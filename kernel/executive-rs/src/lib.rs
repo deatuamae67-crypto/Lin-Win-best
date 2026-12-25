@@ -124,3 +124,5 @@ pub mod pcm;
 pub mod block_range;
 
 pub mod ntfs_bpb;
+
+pub mod ext_super;
