@@ -1,0 +1,24 @@
+{
+  "snapshot_date": "2026-12-25",
+  "selection": "default branch HEAD",
+  "sources": [
+    {
+      "name": "ReactOS",
+      "url": "https://github.com/reactos/reactos.git",
+      "branch": "master",
+      "commit": "1a3f374a7afc72d3ccccf9e5ee242532a747b69e"
+    },
+    {
+      "name": "LiberNT",
+      "url": "https://github.com/LiberNT/LiberNT.git",
+      "branch": "master",
+      "commit": "f0c41e50d159bc0218b7978d22a8f8dc9bc8aa38"
+    },
+    {
+      "name": "WinRust",
+      "url": "https://github.com/HuhDept/WinRust.git",
+      "branch": "main",
+      "commit": "03ee15d668d2ef00f61982b7bbcc9b7e6cc3e409"
+    }
+  ]
+}
