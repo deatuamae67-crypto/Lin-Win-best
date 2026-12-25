@@ -2,7 +2,7 @@ name: LinWin experimental LiveCD
 on:
   push:
     branches: [foundation/dual-compatibility]
-    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**','tools/pe_security_gate.py','native/nt_limited_launch.c','crates/**']
+    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
 concurrency:
   group: linwin-livecd-${{ github.ref }}
   cancel-in-progress: true
@@ -40,6 +40,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           & cl /nologo /W4 /MT /GS native/nt_limited_launch.c "/Fe:$dest/nt-limited-launch.exe" advapi32.lib /link /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/system_panel.c "/Fe:$dest/system-panel.exe" user32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
@@ -88,6 +90,7 @@ jobs:
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
           for n in behavior storage network graphics audio device system_info opengl d3d memory performance desktop hardware_inventory volume_inventory token power display_modes; do test -s "payload/$n.exe" || exit 1; done
           test -s payload/nt-limited-launch.exe
+          test -s payload/system-panel.exe
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe
