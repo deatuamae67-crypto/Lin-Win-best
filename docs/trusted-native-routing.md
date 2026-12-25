@@ -1,0 +1,2 @@
+# Trusted native routing
+Use exec-router.exe C:\\absolute\\trusted.exe --launch-trusted to invoke the adjacent nt-limited-launch.exe. Same-bitness PE only; no automatic execution or fallback. This is for trusted files in trusted directories only: classification is not validation, path replacement races and launcher tampering are not prevented, and Job Objects are not a security sandbox. Linux and mobile backends remain planning only. Guest tests pending.
