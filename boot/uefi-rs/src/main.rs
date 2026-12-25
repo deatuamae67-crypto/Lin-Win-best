@@ -81,7 +81,7 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo)->!{serial(b"PANIC\n");halt()}
 
-extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; fn hal_serial_read_byte()->i32; fn hal_cpu_relax(); }
+extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; fn hal_serial_read_byte()->i32; fn hal_cpu_relax(); fn hal_pci_read(address:u32)->u32; }
 fn serial_init(){unsafe{hal_serial_init()}}
 fn serial(bytes:&[u8]){unsafe{hal_serial_write_bytes(bytes.as_ptr(),bytes.len())}}
 fn halt()->!{unsafe{hal_halt_forever()}}
@@ -125,10 +125,11 @@ fn kernel_entry(info:&BootInfo,map:&[u8])->!{
  loop {
  let key=unsafe{hal_serial_read_byte()};
  match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | p PCI inventory | q halt\n"),
  109=>{serial(b"Conventional pages: ");decimal(pages);serial(b"\n");},
  108=>{let mut buf=[0u8;256];if let Ok(node)=fs.lookup(linwin_executive::vfs::InodeId(1),b"boot.log"){if let Ok(n)=fs.read(node,0,&mut buf){serial(&buf[..n]);serial(b"\n");}}},
  115=>{if let Some(id)=scheduler.next(){serial(b"Selected thread: ");decimal(id);serial(b"\n");}},
+ 112=>pci_inventory(),
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }
@@ -136,3 +137,17 @@ fn kernel_entry(info:&BootInfo,map:&[u8])->!{
 }
 
 fn decimal(mut value:u64){let mut b=[0u8;20];let mut i=b.len();loop{i-=1;b[i]=b'0'+(value%10) as u8;value/=10;if value==0{break}}serial(&b[i..]);}
+
+fn pci_inventory(){
+ // Legacy configuration mechanism #1, read-only, single boot CPU.
+ for bus in 0..256u32{for device in 0..32u32{for function in 0..8u32{
+ let address=0x80000000|(bus<<16)|(device<<11)|(function<<8);
+ let id=unsafe{hal_pci_read(address)};
+ if id&65535==65535{if function==0{break}continue}
+ let class=unsafe{hal_pci_read(address|8)};
+ serial(b"PCI ");decimal(bus as u64);serial(b":");decimal(device as u64);serial(b".");decimal(function as u64);
+ serial(b" vendor=");hex(id&65535);serial(b" device=");hex(id>>16);serial(b" class=");hex(class>>8);serial(b"\n");
+ if function==0&&unsafe{hal_pci_read(address|12)}&0x00800000==0{break}
+ }}}
+}
+fn hex(value:u32){let digits=b"0123456789abcdef";let mut b=[0u8;8];for i in 0..8{b[i]=digits[((value>>(28-i*4))&15) as usize];}serial(&b);}

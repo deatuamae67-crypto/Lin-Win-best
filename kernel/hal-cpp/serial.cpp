@@ -14,3 +14,11 @@ extern "C" void hal_serial_init(){hal::serial::init();}
 
 extern "C" int hal_serial_read_byte(){if(!(in(port+5)&1))return -1;return in(port);}
 extern "C" void hal_cpu_relax(){asm volatile("pause");}
+
+extern "C" uint32_t hal_pci_read(uint32_t address){
+ if(!(address&0x80000000u)||(address&3u))return 0xffffffffu;
+ uint32_t value;
+ asm volatile("outl %0,%1"::"a"(address),"Nd"((uint16_t)0xcf8):"memory");
+ asm volatile("inl %1,%0":"=a"(value):"Nd"((uint16_t)0xcfc):"memory");
+ return value;
+}
