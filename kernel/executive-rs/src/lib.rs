@@ -174,3 +174,5 @@ pub mod page_indices;
 pub mod page_offset;
 
 pub mod page_span;
+
+pub mod tss_descriptor;
