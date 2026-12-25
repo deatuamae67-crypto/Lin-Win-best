@@ -74,7 +74,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/security_panel.c "/Fe:$dest/security-panel.exe" user32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & cl /nologo /W4 /MT /GS native/application_manager.c "/Fe:$dest/application-manager.exe" user32.lib advapi32.lib shell32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          & cl /nologo /W4 /MT /GS native/application_manager.c "/Fe:$dest/application-manager.exe" user32.lib advapi32.lib shell32.lib comdlg32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
