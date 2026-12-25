@@ -72,6 +72,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/desktop_launcher.c "/Fe:$dest/desktop-launcher.exe" user32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/security_panel.c "/Fe:$dest/security-panel.exe" user32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
@@ -126,6 +128,7 @@ jobs:
           test -s payload/power-manager.exe
           test -s payload/file-browser.exe
           test -s payload/desktop-launcher.exe
+          test -s payload/security-panel.exe
           test -s payload/control-center.exe
           test -s payload/storage-viewer.exe
           test -s payload/device-viewer.exe
