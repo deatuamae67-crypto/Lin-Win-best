@@ -208,3 +208,5 @@ pub mod ahci_prdt;
 pub mod nvme_completion;
 
 pub mod fat_lfn;
+
+pub mod fat_lfn_checksum;
