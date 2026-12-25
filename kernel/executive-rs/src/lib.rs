@@ -140,3 +140,5 @@ pub mod dhcp_options;
 pub mod pcm_gain;
 
 pub mod pci_bar;
+
+pub mod rect;
