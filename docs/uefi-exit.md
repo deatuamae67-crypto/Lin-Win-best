@@ -1,0 +1,2 @@
+# Experimental firmware exit
+The x64 UEFI image obtains a fresh memory map immediately before ExitBootServices, retries stale keys up to four times, and writes a COM1 marker on success before halting. No firmware calls after the first exit attempt except GetMemoryMap and ExitBootServices. The existing 64 KiB map limit remains. This is a terminal bring-up experiment, not a separately loaded kernel, and does not reclaim memory or install page tables. The ReactOS build remains separate.

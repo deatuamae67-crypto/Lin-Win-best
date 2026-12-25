@@ -1,0 +1,1 @@
+pub fn entry(b:&[u8])->Option<(i64,u64)>{Some((i64::from_le_bytes(b.get(..8)?.try_into().ok()?),u64::from_le_bytes(b.get(8..16)?.try_into().ok()?)))} #[test]fn short(){assert!(entry(&[0;15]).is_none());}

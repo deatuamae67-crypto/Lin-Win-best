@@ -1,0 +1,13 @@
+name: Integrated acceptance matrix
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['docs/compatibility-matrix.json','tools/check_compatibility_matrix.py','.github/workflows/acceptance-matrix.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tools/check_compatibility_matrix.py

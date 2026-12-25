@@ -1,0 +1,1 @@
+pub fn get(table:&[u8],offset:u64)->Option<&[u8]>{let tail=table.get(usize::try_from(offset).ok()?..)?;let n=tail.iter().position(|&b|b==0)?;Some(&tail[..n])} #[test]fn missing(){assert!(get(b"abc",0).is_none());}

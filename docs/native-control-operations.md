@@ -1,0 +1,2 @@
+# Native control operations
+Service viewer accepts an exact service name and requests start or stop after confirmation, with minimal SCM access and no automatic elevation. Driver services are excluded. Requests are asynchronous at the SCM level; refresh to observe final state. Power manager offers hibernation only when S4 and a hibernation file are reported. Neither operation is automatically exercised in CI. Guest and physical validation pending.

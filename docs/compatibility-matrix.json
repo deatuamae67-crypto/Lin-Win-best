@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "scope": "acceptance targets, not verified support",
+  "targets": [
+    {
+      "id": "nt-pe32",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "nt-pe64",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "linux-elf32",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "linux-elf64",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "desktop",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "audio",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "vulkan",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "directx",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "opengl",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "ntfs",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "ext4",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "network",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "signed-update",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "rollback",
+      "status": "pending-integrated-validation"
+    },
+    {
+      "id": "process-isolation",
+      "status": "pending-integrated-validation"
+    }
+  ]
+}

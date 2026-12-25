@@ -1,0 +1,72 @@
+name: NT baseline boot comparison
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/nt-boot-comparison.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: reactos-baseline-x64
+            marker: ReactOS
+          - artifact: libernt-baseline-x64
+            marker: LiberNT
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: images
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
+      - name: Probe guest serial output
+        env:
+          MARKER: ${{ matrix.marker }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, time
+          images=list(pathlib.Path("images").rglob("*.iso"))
+          assert len(images)==1, images
+          with images[0].open("rb") as f:
+              digest=hashlib.file_digest(f,"sha256").hexdigest()
+          log=pathlib.Path("serial.log")
+          log.write_bytes(b"")
+          start=time.monotonic()
+          marker=os.environ["MARKER"].encode()
+          observed=False
+          with subprocess.Popen(["qemu-system-x86_64","-machine","pc","-accel","tcg","-m","2048","-smp","2","-nic","none","-display","none","-monitor","none","-serial","file:serial.log","-no-reboot","-boot","d","-cdrom",str(images[0])]) as p:
+              try:
+                  while time.monotonic()-start<180:
+                      if marker in log.read_bytes():
+                          observed=True
+                          break
+                      if p.poll() is not None: break
+                      time.sleep(0.25)
+              finally:
+                  if p.poll() is None:
+                      p.terminate()
+                      try: p.wait(timeout=5)
+                      except subprocess.TimeoutExpired: p.kill(); p.wait()
+          result={"iso_sha256":digest,"marker":marker.decode(),"observed":observed,"probe_seconds":time.monotonic()-start,"scope":"serial activity only, not desktop readiness"}
+          pathlib.Path("probe.json").write_text(json.dumps(result,indent=2))
+          print(result)
+          if not observed:
+              print(log.read_text(errors="replace")[-12000:])
+              raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}-boot-probe
+          path: |
+            serial.log
+            probe.json
+          if-no-files-found: warn

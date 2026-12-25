@@ -1,0 +1,1 @@
+pub fn over_rgb(src:u32,dst:u32)->u32{let a=src>>24;let mut r=0xff000000;for s in [0,8,16]{let x=(src>>s)&255;let y=(dst>>s)&255;r|=((x*a+y*(255-a)+127)/255)<<s;}r} #[test]fn opaque(){assert_eq!(over_rgb(0xff123456,0),0xff123456);}

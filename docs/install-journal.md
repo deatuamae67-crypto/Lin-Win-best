@@ -1,0 +1,2 @@
+# Installation journal
+Host-side SQLite state machine with atomic state/event recording and one active operation per exact target string. Caller must canonicalize target identities, record applying before side effects, independently verify completion and perform actual recovery before recording rolled_back. Pending operations are reported, not automatically recovered. No driver installation, filesystem rollback, protected storage or atomic coordination with external side effects is implemented. CI validation pending.

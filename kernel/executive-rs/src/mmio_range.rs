@@ -1,0 +1,1 @@
+pub fn address(base:u64,len:u64,offset:u64,width:u64)->Option<u64>{if !matches!(width,1|2|4|8)||offset.checked_add(width)?>len{return None}base.checked_add(len)?;let p=base.checked_add(offset)?;if p%width!=0{return None}Some(p)} #[test]fn edge(){assert_eq!(address(4096,8,4,4),Some(4100));assert_eq!(address(4096,8,8,4),None);}

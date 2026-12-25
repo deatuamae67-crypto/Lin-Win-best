@@ -1,0 +1,1 @@
+pub fn decode(b:&[u8],phase:bool)->Option<(u16,u16,u16)>{if b.len()<16{return None}let s=u16::from_le_bytes([b[14],b[15]]);if (s&1!=0)!=phase{return None}Some((u16::from_le_bytes([b[12],b[13]]),u16::from_le_bytes([b[8],b[9]]),(s>>1)&0x7ff))} #[test]fn phase(){assert!(decode(&[0;16],true).is_none());}

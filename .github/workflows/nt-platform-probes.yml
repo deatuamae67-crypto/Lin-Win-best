@@ -1,0 +1,30 @@
+name: NT platform capability reference
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/system_info_probe.c','tests/windows/opengl_probe.c','tests/windows/d3d_probe.c','.github/workflows/nt-platform-probes.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          foreach ($name in @('system_info','opengl','d3d')) {
+            cl /nologo /W4 /MT "tests/windows/${name}_probe.c" "/Fe:${name}-probe.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & ".\${name}-probe.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-platform-probes-${{ matrix.arch }}
+          path: '*-probe.exe'

@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: upstream-baseline-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -14,8 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
+      # The pinned TPM tree sets update=none for wolfSSL. --checkout explicitly
+      # materializes that gitlink too, so strict recursive verification stays on.
+      - run: python3 -m unittest discover -s tests -p test_verify_upstream.py
+      - run: git submodule update --init --recursive --checkout --depth 1 --jobs 4
       - run: python3 tools/verify_upstream.py
       - run: git submodule status --recursive
   winrust:
@@ -28,9 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
-      - run: python tools/verify_upstream.py
+      - run: git submodule update --init --recursive --checkout --depth 1 -- upstream/winrust
+        working-directory: .
+      - run: python tools/verify_upstream.py --only winrust
         working-directory: .
       - run: python -X utf8 scripts/check-zh-tw.py
       - name: Upstream ADR style check (known baseline violation)
@@ -50,8 +57,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
+      - run: git submodule update --init --recursive --checkout --depth 1 -- upstream/reactos
+      - run: python tools/verify_upstream.py --only reactos
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
@@ -76,8 +84,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
           persist-credentials: false
+      - run: git submodule update --init --recursive --checkout --depth 1 -- upstream/libernt
+      - run: python3 tools/verify_upstream.py --only libernt
       - name: Install host tools
         run: |
           sudo apt-get update

@@ -1,0 +1,1 @@
+pub fn locate(inode:u32,per_group:u32,size:u16)->Option<(u32,u64)>{if inode==0||per_group==0||size<128||!size.is_power_of_two(){return None}let i=inode-1;Some((i/per_group,u64::from(i%per_group)*u64::from(size)))} #[test]fn first(){assert_eq!(locate(1,32,256),Some((0,0)));}

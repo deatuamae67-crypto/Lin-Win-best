@@ -1,0 +1,1 @@
+pub fn capacity(sectors:u64,sector:u32)->Option<u64>{if sector<512||!sector.is_power_of_two(){return None}sectors.checked_mul(u64::from(sector))} #[test]fn overflow(){assert_eq!(capacity(u64::MAX,512),None);}

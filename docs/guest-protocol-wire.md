@@ -1,0 +1,2 @@
+# Guest request wire format v1
+Little endian: u32 payload length (maximum 65536), u8 version=1, u64 request ID, u16 argc (1..256), then argc repetitions of u32 UTF-8 byte length and bytes. Absolute guest executable path required. NUL and trailing bytes rejected. Arguments are not shell commands. This crate implements request serialization only; authentication, responses, transport and execution are not yet implemented. Do not expose it as a network service.

@@ -1,0 +1,1 @@
+pub fn units(b:&[u8])->Option<[u16;13]>{if b.len()!=32||b[11]!=15||b[12]!=0||b[26]!=0||b[27]!=0{return None}let mut out=[0;13];for (i,p) in [1,3,5,7,9,14,16,18,20,22,24,28,30].iter().copied().enumerate(){out[i]=u16::from_le_bytes([b[p],b[p+1]]);}Some(out)} #[test]fn invalid(){assert!(units(&[0;32]).is_none());}

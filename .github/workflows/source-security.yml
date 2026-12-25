@@ -1,0 +1,44 @@
+name: Source security report
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/source-security.yml', 'upstream/sources.lock.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  osv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Query OSV commit records
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, time
+          sources = json.load(open("upstream/sources.lock.json"))["sources"]
+          report = []
+          for source in sources:
+              row = {"name": source["name"], "commit": source["commit"]}
+              try:
+                  request = urllib.request.Request("https://api.osv.dev/v1/query", data=json.dumps({"commit": source["commit"]}).encode(), headers={"Content-Type": "application/json"})
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      data = json.load(response)
+                  row.update(status="queried", vulnerabilities=data.get("vulns", []), next_page_token=data.get("next_page_token"))
+              except Exception as exc:
+                  row.update(status="error", error=str(exc))
+              report.append(row)
+              time.sleep(0.2)
+          with open("source-security.json", "w") as out:
+              json.dump({"coverage": "OSV commit matches only; empty results do not prove safety; pagination requires follow-up", "sources": report}, out, indent=2)
+          if any(r["status"] == "error" or r.get("next_page_token") for r in report):
+              raise SystemExit("Incomplete vulnerability query")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-security-report
+          path: source-security.json
+          if-no-files-found: error

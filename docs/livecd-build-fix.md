@@ -1,0 +1,2 @@
+# Bootable image correction
+Run 51827010076 produced liveimg.iso, not livecd.iso. Further inspection of pinned upstream sdk/cmake/CMakeMacros.cmake shows that the live image file list is appended to the BootCD list. The standalone liveimg is an intermediate image and must not be assumed bootable. Build bootcd instead, normalize its artifact name, verify BIOS El Torito boot metadata and inspect payload. This is a combined install/live medium; actual boot and desktop functionality remain to be tested. Earlier runs are on superseded commits.

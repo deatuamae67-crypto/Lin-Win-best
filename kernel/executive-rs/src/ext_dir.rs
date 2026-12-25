@@ -1,0 +1,1 @@
+pub fn entry(b:&[u8])->Option<(u32,u8,&[u8],usize)>{if b.len()<8{return None}let n=u16::from_le_bytes([b[4],b[5]]) as usize;let l=b[6] as usize;if n<8||n%4!=0||n>b.len()||l>n-8{return None}Some((u32::from_le_bytes(b[..4].try_into().ok()?),b[7],&b[8..8+l],n))} #[test]fn invalid(){assert!(entry(&[0;8]).is_none());}

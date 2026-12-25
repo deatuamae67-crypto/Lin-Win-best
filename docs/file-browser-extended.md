@@ -1,0 +1,2 @@
+# Extended explorer
+Adds bounded UTF-8 text preview, closing tabs, transfer percentage in title and cancellation requests using Win32 progress callbacks. Cancellation of cross-volume moves is subject to OS behavior; no transaction guarantee. Text preview may reject a UTF-8 sequence split at the 4096-byte boundary. Directory transfers, recursive search, shell replacement and other control center features remain pending. Build and guest validation pending.

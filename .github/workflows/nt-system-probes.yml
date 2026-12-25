@@ -1,0 +1,31 @@
+name: NT storage and network reference
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/storage_probe.c','tests/windows/network_probe.c','.github/workflows/nt-system-probes.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: windows-2025
+    strategy:
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          cl /nologo /W4 /MT tests/windows/storage_probe.c /Fe:storage-probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl /nologo /W4 /MT tests/windows/network_probe.c /Fe:network-probe.exe /link ws2_32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\storage-probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\network-probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-system-probes-${{ matrix.arch }}
+          path: '*-probe.exe'

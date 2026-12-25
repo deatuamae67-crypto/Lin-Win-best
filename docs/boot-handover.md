@@ -1,0 +1,2 @@
+# Boot handover ABI v1
+The Rust BootInfo and C header define a fixed-width firmware-independent contract for memory-map and optional RGB/BGR 32-bit framebuffer metadata. Validation checks sizes, overflow and descriptor boundaries; it does not establish ownership or validate physical memory contents. The producer must preserve the memory map after ExitBootServices and reserve all occupied ranges. The UEFI application does not yet populate this contract or exit boot services. No kernel transition is claimed.

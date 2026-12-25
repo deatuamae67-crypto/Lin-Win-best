@@ -1,0 +1,2 @@
+# UEFI memory map snapshot
+The firmware entry now calls GetMemoryMap with an aligned bounded 64 KiB stack buffer, validates descriptor stride and BootInfo, and reports success through firmware console. Larger maps return the firmware error; no dynamic retry yet. This is a temporary snapshot, not an ExitBootServices handover. The map key is not used to exit firmware and the buffer is not retained after return. Framebuffer and ACPI remain pending.

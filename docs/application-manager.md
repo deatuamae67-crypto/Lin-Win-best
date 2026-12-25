@@ -1,0 +1,2 @@
+# Application manager
+Lists registered uninstall entries from current-user and machine registry views. Provides a local EXE/MSI installer picker with explicit confirmation and delegates execution to the system shell. Opens the underlying application-management panel for removal. No automatic elevation, package resolver, signature verification or transactional rollback. Refresh after installer completion.

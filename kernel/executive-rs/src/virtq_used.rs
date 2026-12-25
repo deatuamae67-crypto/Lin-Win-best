@@ -1,0 +1,1 @@
+pub fn decode(b:&[u8],size:u16)->Option<(u32,u32)>{let id=u32::from_le_bytes(b.get(..4)?.try_into().ok()?);let len=u32::from_le_bytes(b.get(4..8)?.try_into().ok()?);if id>=u32::from(size){return None}Some((id,len))} #[test]fn invalid(){assert!(decode(&[0;8],0).is_none());}

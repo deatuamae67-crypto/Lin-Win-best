@@ -1,0 +1,27 @@
+name: NT job termination reference
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/isolation_probe.c', '.github/workflows/nt-isolation-probe.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: windows-2025
+    strategy:
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          cl /nologo /W4 /WX /MT tests/windows/isolation_probe.c /Fe:isolation_probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\isolation_probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-isolation-${{ matrix.arch }}
+          path: isolation_probe.exe

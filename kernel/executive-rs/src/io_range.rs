@@ -1,0 +1,1 @@
+pub fn contains(base:u16,len:u32,port:u16,width:u32)->bool{let b=u32::from(base);let p=u32::from(port);matches!(width,1|2|4)&&p>=b&&b.checked_add(len).filter(|e|*e<=65536).zip(p.checked_add(width)).map_or(false,|(e,q)|q<=e)} #[test]fn edge(){assert!(!contains(65535,1,65535,2));}

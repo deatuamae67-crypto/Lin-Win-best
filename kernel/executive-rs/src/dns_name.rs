@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn encode(name:&str,out:&mut[u8])->Result<usize,Error>{let mut n=0;let name=name.strip_suffix('.').unwrap_or(name);if !name.is_empty(){for l in name.split('.') {if l.is_empty()||l.len()>63||!l.is_ascii()||n+1+l.len()>=255{return Err(Error::Invalid)}let b=out.get_mut(n..n+1+l.len()).ok_or(Error::Full)?;b[0]=l.len() as u8;b[1..].copy_from_slice(l.as_bytes());n+=1+l.len();}}*out.get_mut(n).ok_or(Error::Full)?=0;Ok(n+1)}

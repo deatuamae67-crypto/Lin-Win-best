@@ -1,0 +1,2 @@
+# Mobile package inspection
+APK and IPA candidates are identified from ZIP directory metadata, not extensions. No payload extraction, signature verification or execution occurs. The 512 MiB input cap and 50,000-entry cap are experimental inspection limits, not platform installation limits. ZIP parser resource consumption still requires process isolation for hostile inputs. Android manifest and Apple plist contents must be validated by dedicated parsers before installation. Mach-O platform identification remains separate.

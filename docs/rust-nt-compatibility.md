@@ -1,0 +1,2 @@
+# Rust NT compatibility gate
+The experimental LiveCD includes cross-compiled Rust exec-router and hardware-profile binaries. Rust 1.85 Windows standard library targets assume Windows 10 APIs; neither ReactOS nor LiberNT compatibility is guaranteed. See https://blog.rust-lang.org/2024/02/26/Windows-7.html . Keep the native C probes independent. ISO presence and serial activity do not prove Rust execution. Validate imports and actual execution on each NT guest before enabling Rust tools at startup. Older CPUs may need a separate baseline target and a minimal runtime.

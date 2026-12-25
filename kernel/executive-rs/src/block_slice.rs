@@ -1,0 +1,1 @@
+pub fn sectors(offset:u64,len:u64,sector:u64)->Option<(u64,u64)>{if len==0||!sector.is_power_of_two(){return None}let end=offset.checked_add(len-1)?;let first=offset/sector;Some((first,end/sector-first+1))} #[test]fn crossing(){assert_eq!(sectors(511,2,512),Some((0,2)));}

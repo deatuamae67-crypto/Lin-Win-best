@@ -1,0 +1,89 @@
+name: Linux x64 CPU compatibility matrix
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/linux-x64-matrix.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  elf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [core2duo, phenom, Nehalem, Haswell, EPYC, Skylake-Client]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-stable-x86-64
+          run-id: 51804495416
+          github-token: ${{ github.token }}
+          path: kernel
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 busybox-static cpio build-essential
+      - name: Build native ELF probe and guest filesystem
+        run: |
+          set -euo pipefail
+          (cd kernel && sha256sum -c kernel.sha256)
+          mkdir -p root/bin root/dev root/tmp
+          cp /bin/busybox root/bin/busybox
+          ln -s busybox root/bin/sh
+          cat > probe.c <<'EOF'
+          #include <unistd.h>
+          #include <pthread.h>
+          static void *worker(void *p) { return p; }
+          #include <fcntl.h>
+          #include <string.h>
+          #include <sys/wait.h>
+          #include <sys/mman.h>
+          int main(void) {
+              char b[4] = {0};
+              int fd = open("/tmp/probe", O_CREAT|O_RDWR|O_TRUNC, 0600);
+              if (fd < 0 || write(fd,"abc",3)!=3 || lseek(fd,0,SEEK_SET)!=0 ||
+                  read(fd,b,3)!=3 || strcmp(b,"abc") || close(fd)) return 1;
+              void *p=mmap(0,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+              if(p==MAP_FAILED) return 2;
+              memset(p,42,4096);
+              if(munmap(p,4096)) return 3;
+              pid_t pid=fork();
+              if(pid<0) return 4;
+              if(pid==0) _exit(17);
+              int status;
+              if(waitpid(pid,&status,0)!=pid || !WIFEXITED(status) || WEXITSTATUS(status)!=17) return 5;
+              pthread_t thread;
+              void *result=NULL;
+              if(pthread_create(&thread,NULL,worker,b) || pthread_join(thread,&result) || result!=b) return 7;
+              const char marker[]="LINWIN_ELF_ABI_READY\n";
+              return write(1,marker,sizeof(marker)-1)==sizeof(marker)-1 ? 0 : 6;
+          }
+          EOF
+          gcc -pthread -O2 -Wall -Wextra -Werror probe.c -o root/bin/probe
+          readelf -l root/bin/probe | grep 'Requesting program interpreter'
+          ldd root/bin/probe | awk '{for(i=1;i<=NF;i++) if(substr($i,1,1)=="/") print $i}' | while read -r lib; do cp -L --parents "$lib" root; done
+          cat > root/init <<'EOF'
+          #!/bin/sh
+          /bin/probe
+          result=$?
+          /bin/busybox echo ELF_PROBE_EXIT=$result
+          /bin/busybox poweroff -f
+          EOF
+          chmod +x root/init
+          sudo mknod -m 600 root/dev/console c 5 1
+          sudo mknod -m 666 root/dev/null c 1 3
+          (cd root && find . -print0 | sudo cpio --null -o -H newc --owner=0:0 | gzip -n) > initramfs.cpio.gz
+      - name: Execute ELF inside guest
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          set -euo pipefail
+          timeout 180 qemu-system-x86_64 -cpu "$CPU" -accel tcg -m 1024 -smp 2 -display none -monitor none -serial stdio -nic none -no-reboot -kernel kernel/arch/x86/boot/bzImage -initrd initramfs.cpio.gz -append 'console=ttyS0 rdinit=/init panic=1' > elf-serial.log 2>&1 || { cat elf-serial.log; exit 1; }
+          cat elf-serial.log
+          tr -d '\r' < elf-serial.log | grep -Fx LINWIN_ELF_ABI_READY
+          tr -d '\r' < elf-serial.log | grep -Fx ELF_PROBE_EXIT=0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-x64-${{ matrix.cpu }}-abi-log
+          path: elf-serial.log
+          if-no-files-found: warn

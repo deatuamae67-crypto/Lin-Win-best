@@ -1,0 +1,25 @@
+name: Signed release verification smoke
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tools/verify_signed_release.py','tools/release_manifest.py','.github/workflows/signed-release-tests.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          mkdir payload
+          printf 'test artifact' > payload/image
+          python3 tools/release_manifest.py create payload manifest.json
+          openssl genpkey -algorithm ED25519 -out ephemeral.pem
+          openssl pkey -in ephemeral.pem -pubout -out public.pem
+          openssl pkeyutl -sign -inkey ephemeral.pem -rawin -in manifest.json -out signature
+          python3 tools/verify_signed_release.py payload manifest.json signature public.pem
+          printf 'tampered' > payload/image
+          if python3 tools/verify_signed_release.py payload manifest.json signature public.pem; then exit 1; fi
+          printf 'test artifact' > payload/image
+          printf ' ' >> manifest.json
+          if python3 tools/verify_signed_release.py payload manifest.json signature public.pem; then exit 1; fi

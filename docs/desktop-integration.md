@@ -1,0 +1,2 @@
+# Desktop integration gates
+Retain the upstream NT shell as fallback. Evaluate WinRust in disposable guests before changing shell registration. Inventory imported DLLs and runtime dependencies of each executable, compare with installed NT exports, and test launch, taskbar, Start menu, keyboard navigation and recovery. No mandatory account, telemetry or network access. Do not remove essential security services. Separate x86 feasibility from x64. No shell replacement is implemented by this document.

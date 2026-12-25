@@ -1,0 +1,1 @@
+pub fn fits(addr:u64,len:u64,boundary:u64)->bool{if len==0||!boundary.is_power_of_two(){return false}addr.checked_add(len-1).map_or(false,|e|addr/boundary==e/boundary)} #[test]fn crossing(){assert!(!fits(4095,2,4096));}

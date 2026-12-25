@@ -1,0 +1,30 @@
+name: NT installation source discovery
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/nt-install-discovery.yml']
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          git submodule update --init --depth 1 upstream/reactos upstream/libernt
+          mkdir -p results
+          for source in reactos libernt; do
+            git -C upstream/$source ls-files | grep -Ei 'unattend|autounattend|livecd|firstboot|syssetup' > results/$source-paths.txt || true
+            git -C upstream/$source grep -in -E 'UnattendSetupEnabled|UnattendSetup|RunOnce|AutoPartition' -- boot base/setup > results/$source-setup.txt || test "$?" = 1
+            test -s results/$source-paths.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-install-discovery
+          path: results/
+      - run: |
+          for f in results/*-paths.txt; do echo "$f"; head -100 "$f"; done
+          for f in results/*-setup.txt; do echo "$f"; head -100 "$f"; done

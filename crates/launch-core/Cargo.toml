@@ -1,0 +1,7 @@
+[package]
+name = "launch-core"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+exec-router = { path = "../exec-router" }
+security-core = { path = "../security-core" }

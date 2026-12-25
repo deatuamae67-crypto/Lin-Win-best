@@ -1,0 +1,1 @@
+pub fn range(field:u16,payload:u16)->Option<(u32,u32,bool)>{if field&0x8000!=0{return None}let start=u32::from(field&8191)*8;let more=field&0x2000!=0;let end=start+u32::from(payload);if end>65535||payload==0||(more&&payload%8!=0)||(field&0x4000!=0&&(more||start!=0)){return None}Some((start,end,more))} #[test]fn invalid(){assert!(range(0x2000,7).is_none());}

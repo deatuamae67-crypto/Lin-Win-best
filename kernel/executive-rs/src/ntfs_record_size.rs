@@ -1,0 +1,1 @@
+pub fn bytes(code:i8,cluster:u32)->Option<u64>{if code==0||cluster==0||!cluster.is_power_of_two(){return None}if code>0{u64::from(cluster).checked_mul(code as u64)}else{1u64.checked_shl(u32::from(code.unsigned_abs()))}} #[test]fn encoded(){assert_eq!(bytes(-10,4096),Some(1024));}

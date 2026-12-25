@@ -1,0 +1,30 @@
+name: Native platform functional smoke
+on:
+  push:
+    paths: ['tests/windows/**', '.github/workflows/platform-smoke.yml']
+  pull_request:
+    paths: ['tests/windows/**', '.github/workflows/platform-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          foreach ($name in @('filesystem','threading','loopback')) {
+            & cl /nologo /W4 /MT /GS "tests/windows/${name}_probe.c" "/Fe:${name}.exe" ws2_32.lib /link /DYNAMICBASE /NXCOMPAT
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & ".\${name}.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

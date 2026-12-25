@@ -1,0 +1,61 @@
+name: NT x86 baseline
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/nt-x86.yml']
+permissions:
+  contents: read
+jobs:
+  reactos:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          choco install -y ninja winflexbison3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          'C:\\ProgramData\\chocolatey\\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Configure
+        run: cmake -S upstream/reactos -B build-reactos -G Ninja "-DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/upstream/reactos/toolchain-msvc.cmake" "-DARCH=i386" "-DCMAKE_BUILD_TYPE=Debug"
+      - run: cmake --build build-reactos --target bootcd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reactos-baseline-x86
+          path: build-reactos/bootcd.iso
+          if-no-files-found: error
+  libernt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools
+      - name: Install RosBE from pinned bootstrap revision
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/2bdf34fa70f68c3bff70820c01c7f8e052770ecc/rosbe-unix-bootstrap.sh -o /tmp/rosbe-bootstrap.sh
+          sh /tmp/rosbe-bootstrap.sh
+      - name: Configure and build
+        working-directory: upstream/libernt
+        run: |
+          . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ./configure.sh -a i386 --clang -DREACTOS_TARGET_NT=0xA00
+          ninja -C output-Clang-i386-debug submodules
+          ninja -C output-Clang-i386-debug liberntiso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libernt-baseline-x86
+          path: upstream/libernt/output-Clang-i386-debug/LiberNT.iso
+          if-no-files-found: error

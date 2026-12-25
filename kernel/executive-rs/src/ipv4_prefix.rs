@@ -1,0 +1,1 @@
+pub fn contains(network:u32,ip:u32,prefix:u8)->bool{if prefix>32{return false}let mask=if prefix==0{0}else{u32::MAX<<(32-prefix)};network&mask==ip&mask} #[test]fn valid(){assert!(contains(0xc0a80100,0xc0a801fe,24));}

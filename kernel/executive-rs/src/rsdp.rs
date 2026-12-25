@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn xsdt(b:&[u8])->Result<u64,Error>{if b.len()<36||&b[..8]!=b"RSD PTR "||b[15]<2{return Err(Error::Invalid)}let n=u32::from_le_bytes(b[20..24].try_into().unwrap()) as usize;if n<36||n>b.len()||b[..20].iter().fold(0u8,|a,v|a.wrapping_add(*v))!=0||b[..n].iter().fold(0u8,|a,v|a.wrapping_add(*v))!=0{return Err(Error::Invalid)}let p=u64::from_le_bytes(b[24..32].try_into().unwrap());if p==0{return Err(Error::Invalid)}Ok(p)}

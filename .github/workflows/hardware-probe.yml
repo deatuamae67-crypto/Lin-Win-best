@@ -1,0 +1,31 @@
+name: Native NT hardware probe
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/hardware_probe.c', '.github/workflows/hardware-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - shell: pwsh
+        run: |
+          cl /nologo /W4 /O2 /MT tests/windows/hardware_probe.c /Fe:hardware-probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = & .\hardware-probe.exe
+          if ($LASTEXITCODE -ne 0 -or $result -notcontains 'LINWIN_HARDWARE_PROBE_READY') { exit 1 }
+          $result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-hardware-probe-${{ matrix.arch }}
+          path: hardware-probe.exe

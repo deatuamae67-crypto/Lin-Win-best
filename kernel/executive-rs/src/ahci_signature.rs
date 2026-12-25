@@ -1,0 +1,1 @@
+#[derive(Debug,PartialEq,Eq)]pub enum Device{Ata,Atapi,Enclosure,Multiplier,Unknown}pub fn decode(v:u32)->Device{match v{0x101=>Device::Ata,0xeb140101=>Device::Atapi,0xc33c0101=>Device::Enclosure,0x96690101=>Device::Multiplier,_=>Device::Unknown}} #[test]fn ata(){assert_eq!(decode(0x101),Device::Ata);}

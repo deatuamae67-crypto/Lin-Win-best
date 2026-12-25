@@ -1,0 +1,2 @@
+# Dependency provenance
+The inventory workflow records direct committed Git submodule paths and exact object IDs, bound to the source commit. It does not fetch upstream code. This is a preliminary provenance inventory, not a complete SBOM, license audit, signature verification or vulnerability scan. Nested dependencies, build tools and packaged binaries require separate inventories before release.

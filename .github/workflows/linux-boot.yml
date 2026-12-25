@@ -1,0 +1,54 @@
+name: Linux userspace boot
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/linux-boot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-stable-x86-64
+          run-id: 51804495416
+          github-token: ${{ github.token }}
+          path: kernel
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 busybox-static cpio
+      - name: Build minimal initramfs and verify kernel hash
+        run: |
+          set -euo pipefail
+          cd kernel
+          sha256sum -c kernel.sha256
+          cd ..
+          mkdir -p root/bin root/proc root/sys root/dev
+          cp /bin/busybox root/bin/busybox
+          ln -s busybox root/bin/sh
+          cat > root/init <<'EOF'
+          #!/bin/sh
+          set -e
+          /bin/busybox mount -t proc proc /proc
+          /bin/busybox mount -t sysfs sysfs /sys
+          /bin/busybox uname -a
+          /bin/busybox echo LINWIN_LINUX_USERSPACE_READY
+          /bin/busybox poweroff -f
+          EOF
+          chmod +x root/init
+          sudo mknod -m 600 root/dev/console c 5 1
+          sudo mknod -m 666 root/dev/null c 1 3
+          (cd root && find . -print0 | sudo cpio --null -o -H newc --owner=0:0 | gzip -n) > initramfs.cpio.gz
+      - name: Boot and verify guest userspace marker
+        run: |
+          set -euo pipefail
+          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -display none -monitor none -serial stdio -nic none -no-reboot -kernel kernel/arch/x86/boot/bzImage -initrd initramfs.cpio.gz -append 'console=ttyS0 rdinit=/init panic=1' > linux-serial.log 2>&1 || { cat linux-serial.log; exit 1; }
+          cat linux-serial.log
+          tr -d '\r' < linux-serial.log | grep -Fx LINWIN_LINUX_USERSPACE_READY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-boot-log
+          path: linux-serial.log
+          if-no-files-found: warn

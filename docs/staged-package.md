@@ -1,0 +1,2 @@
+# Multi-file staging replacement
+Host-only prototype for replacing existing files in disjoint trusted staging directories. Verifies source manifest, backs up every target before changing any, verifies each replacement and attempts reverse-order rollback on caught failures. Requires externally authenticated manifest, exclusive access and empty backup directory. No persistent multi-file journal, crash recovery, atomic visibility across files, metadata preservation, or live driver installation. Rollback failure requires manual recovery. CI validation pending.

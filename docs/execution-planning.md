@@ -1,0 +1,2 @@
+# Execution planning
+exec-router FILE --plan --nt --wow64 --guest-x86 --guest-x64 prints a hypothetical backend based on explicitly supplied capabilities. All backends default to unavailable. The executable's pointer width is used as a conservative architecture assumption, not hardware detection. Flags are not trusted evidence and cannot authorize execution. Actual launch requires verified backend discovery, file validation, identity and isolation checks. Existing inspect-only invocation remains available.

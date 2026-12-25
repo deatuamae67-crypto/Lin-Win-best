@@ -1,0 +1,1 @@
+pub fn canonical(mut b:[u8;16])->[u8;16]{b[..4].reverse();b[4..6].reverse();b[6..8].reverse();b} #[test]fn order(){assert_eq!(canonical([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]),[4,3,2,1,6,5,8,7,9,10,11,12,13,14,15,16]);}

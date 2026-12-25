@@ -1,0 +1,1 @@
+pub fn encode(kind:u8,request:u8,value:u16,index:u16,len:u16)->[u8;8]{let v=value.to_le_bytes();let i=index.to_le_bytes();let l=len.to_le_bytes();[kind,request,v[0],v[1],i[0],i[1],l[0],l[1]]} #[test]fn descriptor(){assert_eq!(encode(128,6,256,0,18),[128,6,0,1,0,0,18,0]);}

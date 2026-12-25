@@ -1,0 +1,2 @@
+# Legacy ATA PIO read probe
+The executive monitor command d attempts a read of sector zero from the primary master legacy IDE device via the C++ HAL. Bounded polling, LBA28, no disk writes. Reports status and trailing signature, not partition validation. Requires legacy IDE compatibility; AHCI, NVMe, VirtIO and filesystem mounting are not implemented. Intended for isolated QEMU development. Build and runtime unverified.

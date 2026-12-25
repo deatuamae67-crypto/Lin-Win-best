@@ -1,0 +1,1 @@
+pub fn seconds(b:&[u8])->Option<u32>{let v=crate::dhcp_options::find(b,51).ok()??;let n=u32::from_be_bytes(v.try_into().ok()?);if n==0{None}else{Some(n)}} #[test]fn valid(){assert_eq!(seconds(&[51,4,0,0,0,60,255]),Some(60));}

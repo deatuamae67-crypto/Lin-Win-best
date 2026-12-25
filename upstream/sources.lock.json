@@ -1,6 +1,6 @@
 {
   "snapshot_date": "2026-12-25",
-  "selection": "default branch HEAD",
+  "selection": "Default branch HEAD except Linux Stable selected maintenance branch linux-6.18.y",
   "sources": [
     {
       "name": "ReactOS",
@@ -19,6 +19,131 @@
       "url": "https://github.com/HuhDept/WinRust.git",
       "branch": "main",
       "commit": "03ee15d668d2ef00f61982b7bbcc9b7e6cc3e409"
+    },
+    {
+      "name": "linux",
+      "url": "https://github.com/torvalds/linux.git",
+      "branch": "master",
+      "commit": "a79543c10b2022bbe6bc557a4c2f945f3b959e9e"
+    },
+    {
+      "name": "wsl",
+      "url": "https://github.com/microsoft/WSL.git",
+      "branch": "master",
+      "commit": "0629695b0169b6148a5c7213688db8305aadbc83"
+    },
+    {
+      "name": "wsl2-linux-kernel",
+      "url": "https://github.com/microsoft/WSL2-Linux-Kernel.git",
+      "branch": "linux-msft-wsl-6.18.y",
+      "commit": "973583ffa754d182305783311dfd0635c68f53a5"
+    },
+    {
+      "name": "wslg",
+      "url": "https://github.com/microsoft/wslg.git",
+      "branch": "main",
+      "commit": "6942bb534b537302a7a22617261d9274db3cfa37"
+    },
+    {
+      "name": "terminal",
+      "url": "https://github.com/microsoft/terminal.git",
+      "branch": "main",
+      "commit": "105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9"
+    },
+    {
+      "name": "powershell",
+      "url": "https://github.com/PowerShell/PowerShell.git",
+      "branch": "master",
+      "commit": "6460b241f9291c850a0df92000b3544191739748"
+    },
+    {
+      "name": "winget",
+      "url": "https://github.com/microsoft/winget-cli.git",
+      "branch": "master",
+      "commit": "3cd30920bb9b603bf350f92ec8578a9be9d68543"
+    },
+    {
+      "name": "dxvk",
+      "url": "https://github.com/doitsujin/dxvk.git",
+      "branch": "master",
+      "commit": "104cf5c72298db77b12e86bb5159b1b6c077c1dc"
+    },
+    {
+      "name": "vkd3d-proton",
+      "url": "https://github.com/HansKristian-Work/vkd3d-proton.git",
+      "branch": "master",
+      "commit": "f5210c14b390d2d8000f5d234a3e4d97b3e6d415"
+    },
+    {
+      "name": "linux-stable",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+      "branch": "linux-6.18.y",
+      "commit": "68322516d3972657bbf338e17fd1dcad276aa2ad"
+    },
+    {
+      "name": "wine",
+      "url": "https://gitlab.winehq.org/wine/wine.git",
+      "branch": "master",
+      "commit": "4b6832c74120862389b8a273a68a00efd1fbc288"
+    },
+    {
+      "name": "mesa",
+      "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
+      "branch": "main",
+      "commit": "80b500ce96678ba025c26a8e80e5eef0956897f2"
+    },
+    {
+      "name": "waydroid",
+      "path": "upstream/waydroid",
+      "url": "https://github.com/waydroid/waydroid.git",
+      "branch": "main",
+      "commit": "c75abd082a028ab58d0cba1d450ebe919dde8dc0"
+    },
+    {
+      "name": "darling",
+      "path": "upstream/darling",
+      "url": "https://github.com/darlinghq/darling.git",
+      "branch": "master",
+      "commit": "c3732fbd0b19f82ffbc73568e3c3aba5e642644a"
+    },
+    {
+      "name": "touchhle",
+      "path": "upstream/touchhle",
+      "url": "https://github.com/touchHLE/touchHLE.git",
+      "branch": "trunk",
+      "commit": "ca1de89c578e79746f33c1332e28efd106c334ba"
+    },
+    {
+      "name": "qemu",
+      "path": "upstream/qemu",
+      "url": "https://github.com/qemu/qemu.git",
+      "branch": "master",
+      "commit": "096b0687e608d8b29fb16768af27c46bb4a44da1"
+    },
+    {
+      "name": "unicorn",
+      "path": "upstream/unicorn",
+      "url": "https://github.com/unicorn-engine/unicorn.git",
+      "branch": "master",
+      "commit": "7c5db94191defc1e04a4f66f4eb1220903cba837"
+    },
+    {
+      "name": "xnu",
+      "url": "https://github.com/apple-oss-distributions/xnu.git",
+      "branch": "main",
+      "commit": "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea"
+    },
+    {
+      "name": "aosp-manifest",
+      "url": "https://github.com/aosp-mirror/platform_manifest.git",
+      "branch": "android-latest-release",
+      "commit": "c6f9c6e33023a58c98285685803ce4e2340d3f28"
+    },
+    {
+      "name": "crosvm",
+      "url": "https://github.com/google/crosvm.git",
+      "branch": "main",
+      "commit": "e300759657bc973f007c185acfbdec452f1b0732"
     }
   ]
 }

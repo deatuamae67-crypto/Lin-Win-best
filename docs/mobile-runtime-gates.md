@@ -1,0 +1,2 @@
+# Mobile runtime gates
+Android requires a pinned Android system image, binder, namespaces, graphics and isolation; ARM-only APKs need a separately validated translation backend. AOSP manifest is a source manifest, not the complete Android tree. Darwin XNU is reference source, not macOS or iOS frameworks. crosvm is a virtualization candidate, not an NT backend. Keep touchHLE restricted to supported legacy applications. No proprietary framework or firmware redistribution.

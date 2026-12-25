@@ -1,0 +1,2 @@
+# Post-firmware executive bring-up
+The UEFI entry now calls a Rust executive routine after successful firmware exit. It enumerates conventional memory descriptors, initializes a bounded physical allocator metadata instance, creates a RAM file, selects a scheduler entry and exercises IPC. It retains firmware mappings and stack, does not dereference allocated physical pages, and halts after diagnostics. No independent page tables, context switch, persistent storage or user mode yet. Build and runtime remain unverified.

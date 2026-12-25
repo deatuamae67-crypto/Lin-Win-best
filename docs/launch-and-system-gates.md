@@ -1,0 +1,2 @@
+# Launch and system gates
+launch-core combines format routing and security preflight. It is a pure planner, not a sandbox or authorization boundary. The storage fixture tests temporary-file write, flush, seek and read; the network fixture tests Winsock loopback bind/listen only, with no external traffic. Reference Windows results must be repeated in installed NT guests. Neither fixture proves filesystem-driver support, network connectivity or firewall enforcement.

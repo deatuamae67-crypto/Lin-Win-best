@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn find(b:&[u8],kind:u8)->Result<Option<&[u8]>,Error>{if kind==0||kind==255{return Err(Error::Invalid)}let mut i=0;let mut result=None;while i<b.len(){let k=b[i];i+=1;if k==255{return Ok(result)}if k==0{continue}let n=*b.get(i).ok_or(Error::Invalid)? as usize;i+=1;let v=b.get(i..i+n).ok_or(Error::Invalid)?;if k==kind{if result.is_some(){return Err(Error::Invalid)}result=Some(v)}i+=n;}Err(Error::Invalid)}

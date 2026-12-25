@@ -1,0 +1,2 @@
+# Functional platform checks
+Three native x86/x64 probes exercise temporary-file I/O and rename, concurrent atomic increments and TCP loopback. Windows CI validates reference behavior; LiveCD inclusion enables guest testing but is not evidence of guest success. No external network or permanent storage changes. These tests do not establish filesystem driver compatibility, scheduler performance or physical network support.

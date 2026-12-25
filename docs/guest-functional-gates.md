@@ -1,0 +1,2 @@
+# Guest functional gates
+The LiveCD suite now includes memory protection API transitions, a timed integer workload and RAM inventory, and desktop shell/window checks. Run inside a disposable guest. These are smoke probes: memory protection API success does not establish hardware NX or access violation enforcement; shell existence does not establish interactive usability; the CPU loop is not a comparative benchmark. No performance threshold is asserted. Physical devices, signed drivers, update rollback and cross-ecosystem execution remain unverified.

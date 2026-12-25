@@ -1,0 +1,2 @@
+# PE launch acceptance fixture
+The reference fixture launches a known executable using an explicit application path, waits for completion and checks exit status 73. Both x86 and x64 are built on reference Windows. Reuse the identical binaries in installed NT guests. This is a process lifecycle test, not a general application launcher or proof of arbitrary PE compatibility. No shell command interpretation is involved.

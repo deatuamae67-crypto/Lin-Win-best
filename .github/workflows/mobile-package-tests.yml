@@ -1,0 +1,13 @@
+name: Mobile package metadata inspection
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tools/inspect_mobile_package.py','tests/test_mobile_package.py','.github/workflows/mobile-package-tests.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -m unittest discover -s tests -p test_mobile_package.py

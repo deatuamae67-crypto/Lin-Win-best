@@ -1,0 +1,27 @@
+name: Dual source discovery
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/dual-source-discovery.yml', 'upstream/sources.lock.json', '.gitmodules']
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Resolve canonical remote refs
+        run: |
+          set -euo pipefail
+          git ls-remote --symref https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git HEAD 'refs/heads/linux-6.18.y'
+          git ls-remote --symref https://gitlab.winehq.org/wine/wine.git HEAD
+          git ls-remote --symref https://gitlab.freedesktop.org/mesa/mesa.git HEAD
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - run: python3 tools/verify_upstream.py

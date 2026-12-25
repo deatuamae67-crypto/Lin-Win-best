@@ -1,0 +1,24 @@
+name: Windows API probe build
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/**', '.github/workflows/windows-api-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - run: |
+          mkdir -p output
+          x86_64-w64-mingw32-gcc -Wall -Wextra -Werror -Os -static tests/windows/api_probe.c -o output/api_probe.exe
+          x86_64-w64-mingw32-objdump -p output/api_probe.exe > output/imports.txt
+          sha256sum output/api_probe.exe > output/probe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-api-probe
+          path: output/
