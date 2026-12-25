@@ -298,3 +298,5 @@ pub mod ext_inode_location;
 pub mod ntfs_record_size;
 
 pub mod fat_short_name;
+
+pub mod block_geometry;
