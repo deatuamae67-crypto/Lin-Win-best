@@ -172,3 +172,5 @@ pub mod idt_gate;
 pub mod page_indices;
 
 pub mod page_offset;
+
+pub mod page_span;
