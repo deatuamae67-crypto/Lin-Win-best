@@ -262,3 +262,5 @@ pub mod pic_mask;
 pub mod apic_icr;
 
 pub mod deadline_ticks;
+
+pub mod nvme_doorbell;
