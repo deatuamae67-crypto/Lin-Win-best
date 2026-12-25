@@ -188,3 +188,5 @@ pub mod checksum16;
 pub mod crc32;
 
 pub mod align_checked;
+
+pub mod io_range;
