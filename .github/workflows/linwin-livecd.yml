@@ -134,3 +134,35 @@ jobs:
           path: |
             serial.log
             image-sha256.txt
+
+  uefi:
+    name: UEFI x64 kernel smoke
+    needs: inspect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-amd64
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf xorriso
+      - run: |
+          set -o pipefail
+          sha256sum livecd.iso > uefi-image-sha256.txt
+          xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee uefi-metadata.txt
+          if ! grep -E 'El Torito boot img.*UEFI.*[[:space:]]y[[:space:]]' uefi-metadata.txt; then
+            echo "UEFI unsupported by this image; execution not tested." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -nic none -display none -monitor none -serial file:uefi-serial.log -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd -cdrom livecd.iso -boot d || test "$?" = 124
+          grep -F ReactOS uefi-serial.log
+          if grep -Ei 'bugcheck|bug check|STOP: 0x|KERNEL PANIC' uefi-serial.log; then exit 1; fi
+          echo "UEFI kernel banner observed; desktop and Secure Boot unverified." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linwin-uefi-diagnostics-amd64
+          path: |
+            uefi-serial.log
+            uefi-metadata.txt
+            uefi-image-sha256.txt
