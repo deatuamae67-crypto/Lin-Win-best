@@ -1,0 +1,2 @@
+# Blueprint integration
+Preserves the existing executive and boot ABI. Adds bounded physical-frame allocator (explicit admission only), W^X page-entry encoder, round-robin selection, neutral VFS interface, block-device grant interface and C++ COM1 HAL. These are building blocks, not active page tables, context switching, hardware drivers or mounted filesystems. The HAL is not linked into the current UEFI executable. No syscall stub returns fake success. Remaining blueprint milestones require integration and validation. The existing ReactOS path remains unchanged.

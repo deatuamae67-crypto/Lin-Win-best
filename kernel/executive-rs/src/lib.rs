@@ -62,3 +62,9 @@ impl<const N:usize> Mailbox<N>{
 }
 
 pub mod boot;
+
+pub mod pmm;
+pub mod paging;
+pub mod vfs;
+pub mod sched;
+pub mod drivers;
