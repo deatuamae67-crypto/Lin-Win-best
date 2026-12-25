@@ -8,9 +8,20 @@ struct Header { signature:u64,revision:u32,size:u32,crc:u32,reserved:u32 }
 #[repr(C)]
 struct Console { reset:usize, output:unsafe extern "efiapi" fn(*mut Console,*const u16)->Status }
 #[repr(C)]
-pub struct SystemTable { header:Header, vendor:*const u16, revision:u32, input_handle:*mut c_void,input:*mut c_void,output_handle:*mut c_void,output:*mut Console, error_handle:*mut c_void,error:*mut Console,runtime:*mut c_void,boot:*mut BootServices }
+pub struct SystemTable { header:Header, vendor:*const u16, revision:u32, input_handle:*mut c_void,input:*mut c_void,output_handle:*mut c_void,output:*mut Console, error_handle:*mut c_void,error:*mut Console,runtime:*mut c_void,boot:*mut BootServices, config_count:usize, config:*const Config }
 #[repr(C)]
-struct BootServices { header:Header, raise_tpl:usize,restore_tpl:usize,allocate_pages:usize,free_pages:usize,get_memory_map:unsafe extern "efiapi" fn(*mut usize,*mut u8,*mut usize,*mut usize,*mut u32)->Status, before_exit:[usize;21], exit_boot_services:unsafe extern "efiapi" fn(*mut c_void,usize)->Status }
+#[derive(PartialEq,Eq)]
+struct Guid(u32,u16,u16,[u8;8]);
+#[repr(C)]
+struct Config { guid:Guid, table:*const c_void }
+#[repr(C)]
+struct Gop { query:usize,set:usize,blt:usize,mode:*const Mode }
+#[repr(C)]
+struct Mode { max:u32,current:u32,info:*const ModeInfo,size:usize,base:u64,bytes:usize }
+#[repr(C)]
+struct ModeInfo { version:u32,width:u32,height:u32,format:u32,masks:[u32;4],stride:u32 }
+#[repr(C)]
+struct BootServices { header:Header, raise_tpl:usize,restore_tpl:usize,allocate_pages:usize,free_pages:usize,get_memory_map:unsafe extern "efiapi" fn(*mut usize,*mut u8,*mut usize,*mut usize,*mut u32)->Status, before_exit:[usize;21], exit_boot_services:unsafe extern "efiapi" fn(*mut c_void,usize)->Status, after_exit:[usize;10], locate_protocol:unsafe extern "efiapi" fn(*const Guid,*mut c_void,*mut *mut c_void)->Status }
 #[repr(align(8))]
 struct Map([u8;65536]);
 #[no_mangle]
@@ -32,8 +43,24 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
  let status=unsafe{((*boot).get_memory_map)(&mut bytes,map.0.as_mut_ptr(),&mut key,&mut stride,&mut version)};
  if status!=0{return status}
  if bytes>map.0.len()||stride>u32::MAX as usize{return ERROR|2}
- let info=BootInfo{magic:BOOT_MAGIC,version:1,size:core::mem::size_of::<BootInfo>() as u32,memory_map:map.0.as_ptr() as u64,memory_map_bytes:bytes as u64,descriptor_bytes:stride as u32,descriptor_version:version,framebuffer:0,framebuffer_bytes:0,width:0,height:0,stride:0,pixel_format:0};
+ let mut info=BootInfo{magic:BOOT_MAGIC,version:1,size:core::mem::size_of::<BootInfo>() as u32,memory_map:map.0.as_ptr() as u64,memory_map_bytes:bytes as u64,descriptor_bytes:stride as u32,descriptor_version:version,framebuffer:0,framebuffer_bytes:0,width:0,height:0,stride:0,pixel_format:0};
+ // SAFETY: firmware protocol lookup and mode metadata are valid before exit.
+ let mut gop=core::ptr::null_mut();
+ let guid=Guid(0x9042a9de,0x23dc,0x4a38,[0x96,0xfb,0x7a,0xde,0xd0,0x80,0x51,0x6a]);
+ if unsafe{((*boot).locate_protocol)(&guid,core::ptr::null_mut(),&mut gop)}==0 && !gop.is_null(){
+ let mode=unsafe{(*(gop as *const Gop)).mode};
+ if !mode.is_null(){let m=unsafe{&*mode};if !m.info.is_null()&&m.size>=core::mem::size_of::<ModeInfo>(){
+ let v=unsafe{&*m.info};if v.format<=1{info.framebuffer=m.base;info.framebuffer_bytes=m.bytes as u64;info.width=v.width;info.height=v.height;info.stride=v.stride;info.pixel_format=v.format;}
+ }}
+ }
  if !info.valid(){return ERROR|2}
+ let acpi=Guid(0x8868e871,0xe4f1,0x11d3,[0xbc,0x22,0x00,0x80,0xc7,0x3c,0x88,0x81]);
+ // SAFETY: configuration table array belongs to firmware; bound iteration.
+ let count=unsafe{(*system).config_count};let config=unsafe{(*system).config};
+ let mut rsdp=0u64;
+ if !config.is_null()&&count<=4096{for i in 0..count{let c=unsafe{&*config.add(i)};if c.guid==acpi{rsdp=c.table as u64;break}}}
+ if rsdp!=0{serial(b"INFO ACPI 2 RSDP located\n");}
+
  let mut message=[0u16;96];
  for (i,b) in b"Lin-Win v0.1 development: Executive and memory map validated.\r\n".iter().enumerate(){message[i]=*b as u16;}
  // OutputString consumes a NUL-terminated UTF-16 buffer synchronously.
@@ -46,7 +73,7 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
  if bytes>map.0.len()||stride<40||bytes%stride!=0 {halt()}
  // SAFETY: no intervening firmware calls; key belongs to the current map.
  let status=unsafe{((*boot).exit_boot_services)(image,key)};
- if status==0 {serial(b"INFO Lin-Win: ExitBootServices complete\n");halt()}
+ if status==0 {info.memory_map_bytes=bytes as u64;info.descriptor_bytes=stride as u32;info.descriptor_version=version;if !info.valid(){halt()} serial(b"INFO Lin-Win: ExitBootServices complete\n");paint(&info);halt()}
  if status!=(ERROR|2) {halt()}
  }
  halt()
@@ -67,3 +94,12 @@ fn halt()->!{loop{
  // SAFETY: terminal privileged boot state; no firmware calls after exit.
  unsafe{core::arch::asm!("cli; hlt",options(nomem,nostack))}
 }}
+
+fn paint(info:&BootInfo){
+ if info.framebuffer==0||info.framebuffer>usize::MAX as u64||info.framebuffer_bytes>usize::MAX as u64||info.framebuffer.checked_add(info.framebuffer_bytes).map_or(true,|e|e>usize::MAX as u64){return}
+ for y in 0..core::cmp::min(info.height,32){for x in 0..info.width{
+ let offset=(y as u64*info.stride as u64+x as u64)*4;
+ // SAFETY: validated GOP framebuffer extent and pixel stride; firmware mapping retained.
+ unsafe{core::ptr::write_volatile((info.framebuffer+offset) as *mut u32,0x00408040)}
+ }}
+}
