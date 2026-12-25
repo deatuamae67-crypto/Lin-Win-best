@@ -75,3 +75,5 @@ pub mod ramdisk;
 
 pub mod memfs;
 pub mod surface;
+
+pub mod elf_load;
