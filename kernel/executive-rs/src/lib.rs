@@ -77,3 +77,6 @@ pub mod memfs;
 pub mod surface;
 
 pub mod elf_load;
+
+pub mod pe_load;
+pub mod packet;
