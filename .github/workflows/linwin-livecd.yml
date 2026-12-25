@@ -277,6 +277,10 @@ jobs:
           notes="Experimental ReactOS-based images from $SOURCE_SHA. Kernel smoke tests passed; desktop, full hardware compatibility and Secure Boot are not certified."
           if [[ -n "$REQUESTED_TAG" ]]; then
             [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+            if gh release view "$REQUESTED_TAG" >/dev/null 2>&1; then
+              echo 'Version already published; refusing replacement' >&2
+              exit 1
+            fi
             gh release create "$REQUESTED_TAG" dist/* --target "$SOURCE_SHA" --prerelease --title "LinWin $REQUESTED_TAG" --notes "$notes"
           else
             tag="nightly-$(date -u +%F)-${SOURCE_SHA:0:12}"
