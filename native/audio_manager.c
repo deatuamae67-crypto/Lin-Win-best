@@ -25,7 +25,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(!status||!slider||!(muteButton=CreateWindowW(L"BUTTON",L"Mute",WS_CHILD|WS_VISIBLE,12,48,90,30,h,(HMENU)(INT_PTR)1,NULL,NULL))||!(maxButton=CreateWindowW(L"BUTTON",L"100%",WS_CHILD|WS_VISIBLE,228,48,90,30,h,(HMENU)(INT_PTR)3,NULL,NULL)))return -1;
  if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)device=NULL;
  refresh();return 0;}
- case WM_COMMAND:if(LOWORD(w)>=1&&LOWORD(w)<=3)volume(h,(LOWORD(w)-1)*50);return 0;
+ case WM_COMMAND:if(HIWORD(w)==BN_CLICKED&&LOWORD(w)>=1&&LOWORD(w)<=3)volume(h,(LOWORD(w)-1)*50);return 0;
  case WM_DESTROY:if(device)waveOutClose(device);PostQuitMessage(0);return 0;
  default:return DefWindowProcW(h,m,w,l);}
 }
