@@ -248,3 +248,5 @@ pub mod canonical_va;
 pub mod user_span;
 
 pub mod page_permissions;
+
+pub mod cr3_value;

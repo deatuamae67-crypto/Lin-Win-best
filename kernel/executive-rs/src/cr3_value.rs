@@ -1,0 +1,1 @@
+pub fn encode(root:u64,pcid:u16,enabled:bool)->Option<u64>{if root&4095!=0||root>>52!=0||pcid>=4096||(!enabled&&pcid!=0){return None}Some(root|u64::from(pcid))} #[test]fn aligned(){assert_eq!(encode(4096,1,true),Some(4097));}
