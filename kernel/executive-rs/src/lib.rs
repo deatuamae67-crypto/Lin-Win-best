@@ -252,3 +252,5 @@ pub mod page_permissions;
 pub mod cr3_value;
 
 pub mod exception_vector;
+
+pub mod page_fault;

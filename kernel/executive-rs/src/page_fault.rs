@@ -1,0 +1,1 @@
+#[derive(Debug,PartialEq,Eq)]pub struct Fault{pub protection:bool,pub write:bool,pub user:bool,pub reserved:bool,pub instruction:bool}pub fn decode(v:u64)->Fault{Fault{protection:v&1!=0,write:v&2!=0,user:v&4!=0,reserved:v&8!=0,instruction:v&16!=0}} #[test]fn user(){assert!(decode(6).user);assert!(decode(6).write);}
