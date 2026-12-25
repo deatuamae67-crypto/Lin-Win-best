@@ -258,3 +258,5 @@ pub mod page_fault;
 pub mod segment_selector;
 
 pub mod pic_mask;
+
+pub mod apic_icr;
