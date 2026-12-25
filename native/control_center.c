@@ -1,0 +1,46 @@
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <wchar.h>
+static void launch(HWND hwnd, const wchar_t *name) {
+    wchar_t path[32768], *end;
+    DWORD n=GetModuleFileNameW(NULL,path,32768);
+    STARTUPINFOW si={0};
+    PROCESS_INFORMATION pi={0};
+    if (!n || n>=32768) goto fail;
+    end=wcsrchr(path,L'\\');
+    if (!end || wcscpy_s(end+1,32768-(size_t)(end+1-path),name)) goto fail;
+    si.cb=sizeof si;
+    if (!CreateProcessW(path,NULL,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)) goto fail;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return;
+fail:
+    MessageBoxW(hwnd,L"Unable to start the selected system application.",L"Lin-Win",MB_OK|MB_ICONERROR);
+}
+static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    switch(msg) {
+    case WM_CREATE:
+        if(!CreateWindowW(L"BUTTON",L"System information",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,16,260,36,hwnd,(HMENU)(INT_PTR)101,NULL,NULL)) return -1;
+        if(!CreateWindowW(L"BUTTON",L"Process viewer",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,64,260,36,hwnd,(HMENU)(INT_PTR)102,NULL,NULL)) return -1;
+        return 0;
+    case WM_COMMAND:
+        if(LOWORD(wp)==101) launch(hwnd,L"system-panel.exe");
+        if(LOWORD(wp)==102) launch(hwnd,L"process-viewer.exe");
+        return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    default: return DefWindowProcW(hwnd,msg,wp,lp);
+    }
+}
+int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR cmd,int show) {
+    WNDCLASSW wc={0}; HWND hwnd; MSG msg; BOOL r;
+    (void)prev; (void)cmd;
+    wc.lpfnWndProc=proc; wc.hInstance=inst; wc.lpszClassName=L"LinWinControlCenter";
+    wc.hCursor=LoadCursorW(NULL,IDC_ARROW); wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
+    if(!RegisterClassW(&wc)) return 1;
+    hwnd=CreateWindowW(wc.lpszClassName,L"Lin-Win Control Center",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,320,180,NULL,NULL,inst,NULL);
+    if(!hwnd) return 2;
+    ShowWindow(hwnd,show);
+    while((r=GetMessageW(&msg,NULL,0,0))>0){if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
+    return r<0?3:(int)msg.wParam;
+}
