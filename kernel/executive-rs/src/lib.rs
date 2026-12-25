@@ -128,3 +128,5 @@ pub mod ntfs_bpb;
 pub mod ext_super;
 
 pub mod event_queue;
+
+pub mod pci_class;
