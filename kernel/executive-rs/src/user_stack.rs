@@ -1,0 +1,1 @@
+pub fn reserve(top:u64,bytes:u64,lower:u64)->Option<u64>{if bytes==0{return None}let p=top.checked_sub(bytes)?&!15;if p<lower{return None}Some(p)} #[test]fn aligned(){assert_eq!(reserve(4096,17,0),Some(4064));}

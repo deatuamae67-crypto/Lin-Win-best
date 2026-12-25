@@ -320,3 +320,5 @@ pub mod pe_import;
 pub mod elf_string;
 
 pub mod pe_thunk;
+
+pub mod user_stack;
