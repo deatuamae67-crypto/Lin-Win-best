@@ -286,3 +286,5 @@ pub mod dma_boundary;
 pub mod ext_extent;
 
 pub mod ntfs_run;
+
+pub mod fat_timestamp;
