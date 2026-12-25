@@ -224,3 +224,5 @@ pub mod tcp_sequence;
 pub mod tcp_options;
 
 pub mod ipv4_prefix;
+
+pub mod udp_checksum;
