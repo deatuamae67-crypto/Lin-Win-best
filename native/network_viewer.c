@@ -45,7 +45,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  list=CreateWindowW(L"LISTBOX",NULL,WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT,8,44,600,300,h,NULL,NULL,NULL);
  if(!list)return -1;SendMessageW(list,LB_SETHORIZONTALEXTENT,1400,0);refresh();return 0;
  case WM_SIZE:if(list)MoveWindow(list,8,44,LOWORD(l)>16?LOWORD(l)-16:0,HIWORD(l)>52?HIWORD(l)-52:0,TRUE);return 0;
- case WM_COMMAND:if(LOWORD(w)==1)refresh();return 0;
+ case WM_COMMAND:if(LOWORD(w)==1&&HIWORD(w)==BN_CLICKED)refresh();return 0;
  case WM_DESTROY:PostQuitMessage(0);return 0;
  default:return DefWindowProcW(h,m,w,l);}
 }
