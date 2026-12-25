@@ -7,7 +7,7 @@
 static HWND list;
 static void address_line(const wchar_t *label,SOCKET_ADDRESS addr){
  wchar_t value[128],line[256];DWORD len=128;
- if(!addr.lpSockaddr||addr.iSockaddrLength<=0)return;
+ if(!addr.lpSockaddr||addr.iSockaddrLength<(int)sizeof(addr.lpSockaddr->sa_family))return;
  if(WSAAddressToStringW(addr.lpSockaddr,(DWORD)addr.iSockaddrLength,NULL,value,&len)==0){
  _snwprintf_s(line,256,_TRUNCATE,L"    %ls: %ls",label,value);
  SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
