@@ -1,0 +1,2 @@
+# Offline file trust diagnostic
+Uses WinVerifyTrust generic Authenticode policy with cached revocation information only. Nonzero status fails the diagnostic. Success depends on the local trust store and cached evidence, not fresh online revocation. This is not kernel driver signing policy, catalog membership verification, INF package verification or an installation authorization. No installation occurs. Build and guest validation pending.

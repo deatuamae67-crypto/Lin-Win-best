@@ -53,6 +53,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/driver_candidates.c "/Fe:$dest/driver-candidates.exe" setupapi.lib /link /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/file_trust.c "/Fe:$dest/file-trust.exe" wintrust.lib /link /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
@@ -106,6 +108,7 @@ jobs:
           test -s payload/storage-viewer.exe
           test -s payload/device-viewer.exe
           test -s payload/driver-candidates.exe
+          test -s payload/file-trust.exe
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe
