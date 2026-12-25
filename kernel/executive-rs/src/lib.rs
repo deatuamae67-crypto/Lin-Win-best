@@ -240,3 +240,5 @@ pub mod syscall_filter;
 pub mod pe_reloc;
 
 pub mod elf_rela;
+
+pub mod ring3_flags;
