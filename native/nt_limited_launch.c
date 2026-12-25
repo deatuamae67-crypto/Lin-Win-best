@@ -9,9 +9,13 @@ int wmain(int argc,wchar_t **argv){
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim={0};
  DWORD code=1;
  wchar_t cmd[32768];
- if(argc!=2||!((argv[1][0]&&argv[1][1]==L':'&&argv[1][2]==L'\\'))||wcschr(argv[1],L'"')||wcslen(argv[1])>32760){
+ DWORD attributes;
+
+ if(argc!=2||!((((argv[1][0]>=L'A'&&argv[1][0]<=L'Z')||(argv[1][0]>=L'a'&&argv[1][0]<=L'z'))&&argv[1][1]==L':'&&argv[1][2]==L'\\'))||wcschr(argv[1],L'"')||wcslen(argv[1])>32760){
   fwprintf(stderr,L"Usage: nt-limited-launch C:\\absolute\\program.exe\n");return 2;
  }
+ attributes=GetFileAttributesW(argv[1]);
+ if(attributes==INVALID_FILE_ATTRIBUTES || (attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))return 2;
  if(swprintf_s(cmd,32768,L"\"%ls\"",argv[1])<0)return 2;
  job=CreateJobObjectW(NULL,NULL);
  if(!job)goto done;

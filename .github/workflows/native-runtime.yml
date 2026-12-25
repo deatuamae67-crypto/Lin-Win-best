@@ -54,4 +54,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Router integration failed" }
           & ./smoke/exec-router.exe "$pwd/smoke/missing.exe".Replace('/','\') --launch-trusted
           if ($LASTEXITCODE -eq 0) { throw "Missing file accepted" }
+          & ./smoke/nt-limited-launch.exe "$pwd/smoke".Replace('/','\')
+          if ($LASTEXITCODE -ne 2) { throw "Directory target not rejected" }
+          & ./smoke/nt-limited-launch.exe "$pwd/smoke/missing.exe".Replace('/','\')
+          if ($LASTEXITCODE -ne 2) { throw "Missing target not rejected" }
+          & ./smoke/nt-limited-launch.exe '1:\invalid.exe'
+          if ($LASTEXITCODE -ne 2) { throw "Invalid drive letter accepted" }
           exit 0
