@@ -1,0 +1,2 @@
+use crate::Error;
+pub fn interrupt(handler:u64,selector:u16,ist:u8,user:bool)->Result<[u8;16],Error>{if handler==0||selector==0||selector&7!=0||ist>7{return Err(Error::Invalid)}let mut g=[0;16];let h=handler.to_le_bytes();g[..2].copy_from_slice(&h[..2]);g[2..4].copy_from_slice(&selector.to_le_bytes());g[4]=ist;g[5]=if user{0xee}else{0x8e};g[6..8].copy_from_slice(&h[2..4]);g[8..12].copy_from_slice(&h[4..8]);Ok(g)}

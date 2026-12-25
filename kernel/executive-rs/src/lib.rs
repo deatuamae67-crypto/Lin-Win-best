@@ -166,3 +166,5 @@ pub mod acpi_table;
 pub mod rsdp;
 
 pub mod gdt;
+
+pub mod idt_gate;
