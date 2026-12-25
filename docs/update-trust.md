@@ -1,0 +1,2 @@
+# Update trust
+The verifier requires a public key provisioned independently of the payload. CI uses ephemeral test keys only. A production release requires offline signing, protected trust anchors, version monotonicity, rollback protection, atomic installation and recovery. No production keys or signed releases exist yet. Verification must precede installation into a protected staging directory; the current utility assumes immutable input during verification.
