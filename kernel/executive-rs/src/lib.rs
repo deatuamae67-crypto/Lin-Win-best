@@ -196,3 +196,5 @@ pub mod mmio_range;
 pub mod elf_auxv;
 
 pub mod pci_ecam;
+
+pub mod acpi_madt;
