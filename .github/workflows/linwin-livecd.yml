@@ -31,7 +31,7 @@ jobs:
       - run: |
           $dest = "upstream/reactos/modules/livecd_extras/linwin"
           New-Item -ItemType Directory -Force $dest | Out-Null
-          $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d='';memory='';performance='';desktop='user32.lib';hardware_inventory='setupapi.lib';volume_inventory=''}
+          $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d='';memory='';performance='';desktop='user32.lib';hardware_inventory='setupapi.lib';volume_inventory='';token='advapi32.lib'}
           foreach ($name in $probes.Keys) {
             $argsList = @('/nologo','/W4','/MT','/GS',"tests/windows/${name}_probe.c","/Fe:$dest/${name}.exe")
             $argsList += @('/link','/DYNAMICBASE','/NXCOMPAT')
@@ -86,7 +86,7 @@ jobs:
           xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee boot-metadata.txt
           grep -E 'El Torito boot img.*BIOS.*[[:space:]]y[[:space:]]' boot-metadata.txt
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
-          for n in behavior storage network graphics audio device system_info opengl d3d memory performance desktop hardware_inventory volume_inventory; do test -s "payload/$n.exe" || exit 1; done
+          for n in behavior storage network graphics audio device system_info opengl d3d memory performance desktop hardware_inventory volume_inventory token; do test -s "payload/$n.exe" || exit 1; done
           test -s payload/nt-limited-launch.exe
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
