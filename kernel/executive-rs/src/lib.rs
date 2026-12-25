@@ -270,3 +270,5 @@ pub mod ahci_signature;
 pub mod virtq_used;
 
 pub mod pci_cap_chain;
+
+pub mod usb_descriptor;
