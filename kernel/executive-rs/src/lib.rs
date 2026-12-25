@@ -274,3 +274,5 @@ pub mod pci_cap_chain;
 pub mod usb_descriptor;
 
 pub mod usb_setup;
+
+pub mod xhci_trb;

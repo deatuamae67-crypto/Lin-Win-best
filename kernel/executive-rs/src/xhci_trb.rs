@@ -1,0 +1,1 @@
+pub fn encode(parameter:u64,status:u32,kind:u8,cycle:bool)->Option<[u32;4]>{if kind==0||kind>63{return None}Some([parameter as u32,(parameter>>32) as u32,status,(u32::from(kind)<<10)|u32::from(cycle)])} #[test]fn cycle(){assert_eq!(encode(0,0,6,true).unwrap()[3],6145);}
