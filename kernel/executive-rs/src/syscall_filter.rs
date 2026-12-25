@@ -1,0 +1,1 @@
+pub fn permitted(bits:&[u64],number:u64)->bool{usize::try_from(number/64).ok().and_then(|i|bits.get(i)).map_or(false,|b|b&(1u64<<(number%64))!=0)} #[test]fn deny(){assert!(!permitted(&[1],64));assert!(permitted(&[1],0));}

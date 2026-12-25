@@ -234,3 +234,5 @@ pub mod dhcp_lease;
 pub mod pixel_blend;
 
 pub mod pcm_mix;
+
+pub mod syscall_filter;
