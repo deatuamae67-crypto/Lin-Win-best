@@ -81,19 +81,10 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo)->!{serial(b"PANIC\n");halt()}
 
-fn out(port:u16,value:u8){ // SAFETY: privileged x86 UEFI execution; legacy UART ports only.
- unsafe{core::arch::asm!("out dx, al",in("dx")port,in("al")value,options(nomem,nostack,preserves_flags))}
-}
-fn serial_init(){out(0x3f9,0);out(0x3fb,128);out(0x3f8,3);out(0x3f9,0);out(0x3fb,3);out(0x3fa,199);out(0x3fc,3);}
-fn serial(bytes:&[u8]){for &b in bytes{for _ in 0..100000{let v:u8;
- // SAFETY: read UART line status at fixed legacy port.
- unsafe{core::arch::asm!("in al, dx",in("dx")0x3fdu16,out("al")v,options(nomem,nostack,preserves_flags))}
- if v&32!=0{out(0x3f8,b);break}
-}}}
-fn halt()->!{loop{
- // SAFETY: terminal privileged boot state; no firmware calls after exit.
- unsafe{core::arch::asm!("cli; hlt",options(nomem,nostack))}
-}}
+extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; }
+fn serial_init(){unsafe{hal_serial_init()}}
+fn serial(bytes:&[u8]){unsafe{hal_serial_write_bytes(bytes.as_ptr(),bytes.len())}}
+fn halt()->!{unsafe{hal_halt_forever()}}
 
 fn paint(info:&BootInfo){
  if info.framebuffer==0||info.framebuffer>usize::MAX as u64||info.framebuffer_bytes>usize::MAX as u64||info.framebuffer.checked_add(info.framebuffer_bytes).map_or(true,|e|e>usize::MAX as u64){return}

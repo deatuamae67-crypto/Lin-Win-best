@@ -9,3 +9,5 @@ void hal::serial::init(){out(port+1,0);out(port+3,0x80);out(port,3);out(port+1,0
 void hal::serial::write_bytes(const uint8_t* p,size_t n){if(!p)return;for(size_t i=0;i<n;++i){if(p[i]==10)put(13);put(p[i]);}}
 extern "C" void hal_serial_write_bytes(const uint8_t* p,size_t n){hal::serial::write_bytes(p,n);}
 extern "C" [[noreturn]] void hal_halt_forever(){for(;;)asm volatile("cli; hlt":::"memory");}
+
+extern "C" void hal_serial_init(){hal::serial::init();}
