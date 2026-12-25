@@ -1,0 +1,1 @@
+pub fn lba28(words:&[u16])->Option<u32>{if words.len()<256||words[49]&512==0{return None}let n=u32::from(words[60])|(u32::from(words[61])<<16);if n==0||n>0x10000000{return None}Some(n)} #[test]fn unsupported(){assert!(lba28(&[0;256]).is_none());}

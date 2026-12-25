@@ -276,3 +276,5 @@ pub mod usb_descriptor;
 pub mod usb_setup;
 
 pub mod xhci_trb;
+
+pub mod ata_identify;
