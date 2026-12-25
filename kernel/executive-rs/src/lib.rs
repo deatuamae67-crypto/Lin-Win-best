@@ -132,3 +132,5 @@ pub mod event_queue;
 pub mod pci_class;
 
 pub mod dns_header;
+
+pub mod dns_name;
