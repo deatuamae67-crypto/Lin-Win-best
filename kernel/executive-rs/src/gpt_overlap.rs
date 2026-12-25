@@ -1,0 +1,1 @@
+pub fn disjoint(ranges:&[(u64,u64)])->bool{for (i,&(a,b)) in ranges.iter().enumerate(){if a>b{return false}for &(c,d) in &ranges[..i]{if a<=d&&c<=b{return false}}}true} #[test]fn overlap(){assert!(!disjoint(&[(1,3),(3,4)]));}

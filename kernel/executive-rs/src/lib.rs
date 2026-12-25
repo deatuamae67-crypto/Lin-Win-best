@@ -214,3 +214,5 @@ pub mod fat_lfn_checksum;
 pub mod ext_dir;
 
 pub mod ntfs_fixup;
+
+pub mod gpt_overlap;
