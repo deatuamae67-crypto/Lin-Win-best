@@ -1,0 +1,2 @@
+# Driver release policy
+Host-side API verifies exact signed release bytes, package identity, monotonic integer sequence against a caller-supplied minimum, and file inventory. Unknown keys and packages fail closed. Revocation means removing keys from the independently maintained trust map. This API does not persist the version floor, distribute keys, enforce freshness, scope keys to packages or perform installation. The caller must protect policy state and update floors transactionally after successful installation. CI validation pending.
