@@ -266,3 +266,5 @@ pub mod deadline_ticks;
 pub mod nvme_doorbell;
 
 pub mod ahci_signature;
+
+pub mod virtq_used;
