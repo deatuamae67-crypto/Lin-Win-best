@@ -162,3 +162,5 @@ pub mod nvme_read;
 pub mod virtio_block;
 
 pub mod acpi_table;
+
+pub mod rsdp;
