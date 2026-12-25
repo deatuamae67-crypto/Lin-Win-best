@@ -202,3 +202,5 @@ pub mod acpi_madt;
 pub mod virtq_layout;
 
 pub mod virtq_desc;
+
+pub mod ahci_prdt;

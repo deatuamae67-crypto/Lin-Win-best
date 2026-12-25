@@ -1,0 +1,1 @@
+pub fn encode(addr:u64,len:u32,irq:bool)->Option<[u32;4]>{if len==0||len>4194304||len%2!=0||addr%2!=0||addr.checked_add(u64::from(len)).is_none(){return None}Some([addr as u32,(addr>>32) as u32,0,(len-1)|if irq{1<<31}else{0}])} #[test]fn size(){assert_eq!(encode(4096,512,false).unwrap()[3],511);}
