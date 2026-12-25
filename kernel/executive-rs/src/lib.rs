@@ -200,3 +200,5 @@ pub mod pci_ecam;
 pub mod acpi_madt;
 
 pub mod virtq_layout;
+
+pub mod virtq_desc;
