@@ -273,7 +273,7 @@ jobs:
           test -s i386/livecd.iso
           mv amd64/livecd.iso dist/linwin-amd64.iso
           mv i386/livecd.iso dist/linwin-i386.iso
-          (cd dist && sha256sum *.iso > SHA256SUMS)
+          (cd dist && sha256sum *.iso > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
           notes="Experimental ReactOS-based images from $SOURCE_SHA. Kernel smoke tests passed; desktop, full hardware compatibility and Secure Boot are not certified."
           if [[ -n "$REQUESTED_TAG" ]]; then
             [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
