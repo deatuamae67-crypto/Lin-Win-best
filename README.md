@@ -38,3 +38,7 @@ Development is tracked in [PR #2](https://github.com/deatuamae67-crypto/Lin-Win-
 ## Licensing
 
 Upstream components retain their respective licenses. Inclusion of a reference or submodule does not grant rights to proprietary operating system components, frameworks or applications. Distribution requires a component-level license audit.
+
+## Neutral executive development
+
+See [architecture and milestones](docs/executive-architecture.md). The independent [Rust executive prototype](kernel/executive-rs/) implements bounded handle tables and message queues; it is not yet connected to the ReactOS boot path or a hardware kernel.

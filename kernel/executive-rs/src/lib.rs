@@ -1,0 +1,62 @@
+#![no_std]
+#![forbid(unsafe_code)]
+pub const READ:u32=1;
+pub const WRITE:u32=2;
+pub const SIGNAL:u32=4;
+pub const TRANSFER:u32=8;
+pub const RIGHTS:u32=READ|WRITE|SIGNAL|TRANSFER;
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum Error { Invalid, Denied, Full, Empty }
+#[repr(C)]
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct Handle { pub slot:u32, pub generation:u32 }
+#[derive(Clone,Copy)]
+struct Entry { object:u64, rights:u32, generation:u32, live:bool }
+const EMPTY:Entry=Entry{object:0,rights:0,generation:0,live:false};
+pub struct Table<const N:usize>{entries:[Entry;N]}
+impl<const N:usize> Table<N>{
+ pub const fn new()->Self{Self{entries:[EMPTY;N]}}
+ pub fn insert(&mut self,object:u64,rights:u32)->Result<Handle,Error>{
+  if object==0||rights==0||rights & !RIGHTS !=0{return Err(Error::Invalid)}
+  for (i,e) in self.entries.iter_mut().enumerate(){
+   if !e.live && e.generation<u32::MAX && i<=u32::MAX as usize{
+    e.generation+=1;e.object=object;e.rights=rights;e.live=true;
+    return Ok(Handle{slot:i as u32,generation:e.generation})
+   }
+  } Err(Error::Full)
+ }
+ fn entry(&self,h:Handle)->Result<Entry,Error>{
+  let e=*self.entries.get(h.slot as usize).ok_or(Error::Invalid)?;
+  if !e.live||e.generation!=h.generation{return Err(Error::Invalid)} Ok(e)
+ }
+ pub fn resolve(&self,h:Handle,required:u32)->Result<u64,Error>{
+  let e=self.entry(h)?;
+  if required==0||required & !e.rights !=0{return Err(Error::Denied)} Ok(e.object)
+ }
+ pub fn duplicate(&mut self,h:Handle,rights:u32)->Result<Handle,Error>{
+  let e=self.entry(h)?;
+  if e.rights & TRANSFER==0||rights==0||rights & !e.rights !=0{return Err(Error::Denied)}
+  self.insert(e.object,rights)
+ }
+ pub fn close(&mut self,h:Handle)->Result<(),Error>{
+  self.entry(h)?;let e=&mut self.entries[h.slot as usize];e.live=false;e.object=0;e.rights=0;Ok(())
+ }
+}
+#[repr(C)]
+#[derive(Clone,Copy)]
+pub struct Message { pub opcode:u32,pub length:u32,pub payload:[u8;64] }
+const BLANK:Message=Message{opcode:0,length:0,payload:[0;64]};
+pub struct Mailbox<const N:usize>{items:[Message;N],head:usize,len:usize}
+impl<const N:usize> Mailbox<N>{
+ pub const fn new()->Self{Self{items:[BLANK;N],head:0,len:0}}
+ pub fn send(&mut self,mut m:Message)->Result<(),Error>{
+  if m.length>64||m.opcode==0{return Err(Error::Invalid)}
+  if self.len==N{return Err(Error::Full)}
+  m.payload[m.length as usize..].fill(0);
+  let tail=(self.head+self.len)%N;self.items[tail]=m;self.len+=1;Ok(())
+ }
+ pub fn receive(&mut self)->Result<Message,Error>{
+  if self.len==0{return Err(Error::Empty)}
+  let m=self.items[self.head];self.items[self.head]=BLANK;self.head=(self.head+1)%N;self.len-=1;Ok(m)
+ }
+}
