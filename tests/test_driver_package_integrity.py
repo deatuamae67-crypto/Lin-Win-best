@@ -2,7 +2,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from tools.driver_package_integrity import verify
+from tools.driver_package_integrity import verify, unique_pairs
 
 class IntegrityTests(unittest.TestCase):
     def test_inventory(self):
@@ -23,6 +23,16 @@ class IntegrityTests(unittest.TestCase):
             f.unlink()
             with self.assertRaises(ValueError):
                 verify(root, manifest)
+    def test_duplicate_keys(self):
+        with self.assertRaises(ValueError):
+            unique_pairs([("driver.sys", "a"), ("driver.sys", "b")])
+
+    def test_reserved_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("NUL.sys", "COM1.inf", "dir/AUX", "a?.sys", "."):
+                with self.assertRaises(ValueError):
+                    verify(d, {name: "0"*64})
+
     def test_unsafe(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ("../driver.sys", "C:/driver.sys", "/driver.sys"):
