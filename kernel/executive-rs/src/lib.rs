@@ -144,3 +144,5 @@ pub mod pci_bar;
 pub mod rect;
 
 pub mod dns_query;
+
+pub mod dhcp_message;
