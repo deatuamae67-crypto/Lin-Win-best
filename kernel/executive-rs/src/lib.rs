@@ -60,3 +60,5 @@ impl<const N:usize> Mailbox<N>{
   let m=self.items[self.head];self.items[self.head]=BLANK;self.head=(self.head+1)%N;self.len-=1;Ok(m)
  }
 }
+
+pub mod boot;
