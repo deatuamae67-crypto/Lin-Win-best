@@ -28,7 +28,7 @@ jobs:
       - run: |
           $dest = "upstream/reactos/modules/livecd_extras/linwin"
           New-Item -ItemType Directory -Force $dest | Out-Null
-          $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d=''}
+          $probes = @{behavior='advapi32.lib';storage='';network='ws2_32.lib';graphics='gdi32.lib';audio='winmm.lib';device='setupapi.lib';system_info='';opengl='';d3d='';memory='';performance='';desktop='user32.lib'}
           foreach ($name in $probes.Keys) {
             $argsList = @('/nologo','/W4','/MT','/GS',"tests/windows/${name}_probe.c","/Fe:$dest/${name}.exe")
             $argsList += @('/link','/DYNAMICBASE','/NXCOMPAT')
@@ -76,7 +76,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y xorriso
       - run: |
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
-          for n in behavior storage network graphics audio device system_info opengl d3d; do test -s "payload/$n.exe" || exit 1; done
+          for n in behavior storage network graphics audio device system_info opengl d3d memory performance desktop; do test -s "payload/$n.exe" || exit 1; done
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe

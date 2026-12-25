@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set FAIL=0
-for %%P in (behavior storage network graphics audio device system_info opengl d3d) do call :probe %%P
+for %%P in (behavior storage network graphics audio device system_info opengl d3d memory performance desktop) do call :probe %%P
 echo LINWIN_SUITE_FAILURES=%FAIL%
 exit /b %FAIL%
 :probe
