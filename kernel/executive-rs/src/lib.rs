@@ -244,3 +244,5 @@ pub mod elf_rela;
 pub mod ring3_flags;
 
 pub mod canonical_va;
+
+pub mod user_span;
