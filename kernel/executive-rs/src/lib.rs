@@ -126,3 +126,5 @@ pub mod block_range;
 pub mod ntfs_bpb;
 
 pub mod ext_super;
+
+pub mod event_queue;
