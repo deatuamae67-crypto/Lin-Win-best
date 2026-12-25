@@ -1,0 +1,2 @@
+# Boot validation
+The ISO workflow is a kernel-banner smoke test, not a desktop readiness test. It rejects common fatal-error signatures and records the image hash on successful smoke runs. The signature scan is heuristic and cannot prove absence of crashes. Desktop arrival, installation, reboot, application execution and hardware qualification require separate positive evidence. No production release may rely on the kernel smoke result alone.

@@ -93,6 +93,7 @@ jobs:
           test -s payload/hardware-profile.exe
           sha256sum livecd.iso
   boot:
+    name: Kernel boot smoke (not desktop validation)
     needs: inspect
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -108,8 +109,16 @@ jobs:
       - run: |
           timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -nic none -display none -monitor none -serial file:serial.log -cdrom livecd.iso -boot d || test "$?" = 124
           grep -F ReactOS serial.log
+          if grep -Ei 'bugcheck|bug check|STOP: 0x|KERNEL PANIC' serial.log; then
+            echo "Potential fatal kernel error detected"
+            exit 1
+          fi
+          echo "Kernel banner observed; desktop and application execution remain unverified." >> "$GITHUB_STEP_SUMMARY"
+          sha256sum livecd.iso > image-sha256.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linwin-livecd-serial-${{ matrix.arch }}
-          path: serial.log
+          path: |
+            serial.log
+            image-sha256.txt
