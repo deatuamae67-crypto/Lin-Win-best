@@ -13,6 +13,6 @@ pub fn header(b:&[u8;512],disk_sectors:u64)->Result<Header,Error>{
 pub fn entries(h:&Header,b:&[u8],mut visit:impl FnMut(u64,u64))->Result<(),Error>{
  let n=(h.count as usize).checked_mul(h.size as usize).ok_or(Error::Invalid)?;
  if h.size<128||b.len()!=n||crc32(b)!=h.crc{return Err(Error::Invalid)}
- for e in b.chunks_exact(h.size as usize){if e[..16].iter().all(|v|*v==0){continue}let a=q(e,32);let z=q(e,40);if a<h.first||z>h.last||a>z{return Err(Error::Invalid)}}
+ for (i,e) in b.chunks_exact(h.size as usize).enumerate(){if e[..16].iter().all(|v|*v==0){continue}let a=q(e,32);let z=q(e,40);if a<h.first||z>h.last||a>z{return Err(Error::Invalid)}for old in b.chunks_exact(h.size as usize).take(i){if old[..16].iter().any(|v|*v!=0)&&a<=q(old,40)&&q(old,32)<=z{return Err(Error::Invalid)}}}
  for e in b.chunks_exact(h.size as usize){if e[..16].iter().any(|v|*v!=0){visit(q(e,32),q(e,40));}}Ok(())
 }
