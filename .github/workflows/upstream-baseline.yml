@@ -41,3 +41,28 @@ jobs:
           name: winrust-baseline-x64
           path: upstream/winrust/target/release/plugin-launcher.exe
           if-no-files-found: error
+  reactos:
+    needs: verify
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          choco install -y ninja winflexbison3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure
+        run: cmake -S upstream/reactos -B build-reactos -G Ninja -DCMAKE_TOOLCHAIN_FILE=toolchain-msvc.cmake -DARCH=amd64 -DCMAKE_BUILD_TYPE=Debug
+      - run: cmake --build build-reactos --target bootcd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reactos-baseline-x64
+          path: build-reactos/bootcd.iso
+          if-no-files-found: error
