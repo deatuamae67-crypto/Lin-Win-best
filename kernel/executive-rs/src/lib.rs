@@ -108,3 +108,5 @@ pub mod ipv4_tx;
 pub mod ethernet_tx;
 
 pub mod ping;
+
+pub mod arp_tx;
