@@ -1,0 +1,32 @@
+name: NT hardware discovery reference
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/hardware_probe.c', '.github/workflows/nt-hardware-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    strategy:
+      matrix:
+        arch: [x86, amd64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          cl /nologo /W4 /WX /MT tests/windows/hardware_probe.c /Fe:hardware_probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = & .\hardware_probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result
+          if (-not ($result -match '^RAM_MIB=[1-9][0-9]*$')) { exit 1 }
+          if (-not ($result -match '^THREADS=[1-9][0-9]*$')) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nt-hardware-probe-${{ matrix.arch }}
+          path: hardware_probe.exe
