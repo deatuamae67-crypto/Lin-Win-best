@@ -254,3 +254,5 @@ pub mod cr3_value;
 pub mod exception_vector;
 
 pub mod page_fault;
+
+pub mod segment_selector;
