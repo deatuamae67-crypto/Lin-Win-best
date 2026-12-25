@@ -250,3 +250,5 @@ pub mod user_span;
 pub mod page_permissions;
 
 pub mod cr3_value;
+
+pub mod exception_vector;
