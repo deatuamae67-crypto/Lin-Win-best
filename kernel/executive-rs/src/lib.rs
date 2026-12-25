@@ -92,3 +92,5 @@ pub mod windows;
 pub mod tcp;
 
 pub mod ethernet;
+
+pub mod fat_dir;
