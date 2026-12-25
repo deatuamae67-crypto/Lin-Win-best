@@ -269,6 +269,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
+          test -s amd64/livecd.iso
+          test -s i386/livecd.iso
           mv amd64/livecd.iso dist/linwin-amd64.iso
           mv i386/livecd.iso dist/linwin-i386.iso
           (cd dist && sha256sum *.iso > SHA256SUMS)
