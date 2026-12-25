@@ -184,3 +184,5 @@ pub mod pci_address;
 pub mod dma_range;
 
 pub mod checksum16;
+
+pub mod crc32;
