@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <wchar.h>
-static HWND slider,status;
+static HWND slider,status,muteButton,maxButton;
 static HWAVEOUT device;
 static void refresh(void){
  DWORD v;wchar_t text[128];
