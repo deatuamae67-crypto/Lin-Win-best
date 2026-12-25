@@ -23,6 +23,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(!hibernateButton)return -1;
  refresh();return 0;
  case WM_COMMAND:
+ if(HIWORD(w)!=BN_CLICKED)return 0;
  if(LOWORD(w)==2)refresh();
  if(LOWORD(w)==3&&IsWindowEnabled(hibernateButton)&&MessageBoxW(h,L"Save your work. Hibernate now?",L"Lin-Win Power",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES){if(!SetSuspendState(TRUE,FALSE,FALSE))MessageBoxW(h,L"Hibernation failed or is unsupported.",L"Lin-Win Power",MB_OK|MB_ICONERROR);refresh();}
  if(LOWORD(w)==1&&MessageBoxW(h,L"Save your work before suspending. Suspend this computer now?",L"Lin-Win Power",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES){
