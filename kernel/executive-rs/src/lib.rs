@@ -212,3 +212,5 @@ pub mod fat_lfn;
 pub mod fat_lfn_checksum;
 
 pub mod ext_dir;
+
+pub mod ntfs_fixup;
