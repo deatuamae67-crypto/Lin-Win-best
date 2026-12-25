@@ -82,3 +82,6 @@ pub mod pe_load;
 pub mod packet;
 
 pub mod partition;
+
+pub mod gpt;
+pub mod fat;
