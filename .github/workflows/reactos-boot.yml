@@ -1,0 +1,31 @@
+name: ReactOS boot probe
+on:
+  push:
+    branches: [validation/qemu]
+    paths: ['.github/workflows/reactos-boot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: reactos-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: images
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
+      - name: Probe kernel serial output
+        run: python3 tools/boot_probe.py images/bootcd.iso --marker "ReactOS" --timeout 180 --log results/serial.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reactos-boot-serial
+          path: results/
+          if-no-files-found: warn
