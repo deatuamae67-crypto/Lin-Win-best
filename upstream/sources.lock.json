@@ -1,6 +1,6 @@
 {
   "snapshot_date": "2026-12-25",
-  "selection": "default branch HEAD",
+  "selection": "Default branch HEAD except Linux Stable selected maintenance branch linux-6.18.y",
   "sources": [
     {
       "name": "ReactOS",
@@ -73,6 +73,24 @@
       "url": "https://github.com/HansKristian-Work/vkd3d-proton.git",
       "branch": "master",
       "commit": "f5210c14b390d2d8000f5d234a3e4d97b3e6d415"
+    },
+    {
+      "name": "linux-stable",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+      "branch": "linux-6.18.y",
+      "commit": "68322516d3972657bbf338e17fd1dcad276aa2ad"
+    },
+    {
+      "name": "wine",
+      "url": "https://gitlab.winehq.org/wine/wine.git",
+      "branch": "master",
+      "commit": "4b6832c74120862389b8a273a68a00efd1fbc288"
+    },
+    {
+      "name": "mesa",
+      "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
+      "branch": "main",
+      "commit": "80b500ce96678ba025c26a8e80e5eef0956897f2"
     }
   ]
 }

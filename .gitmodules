@@ -43,3 +43,15 @@
 [submodule "vkd3d-proton"]
 	path = upstream/vkd3d-proton
 	url = https://github.com/HansKristian-Work/vkd3d-proton.git
+
+[submodule "linux-stable"]
+	path = upstream/linux-stable
+	url = https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+
+[submodule "wine"]
+	path = upstream/wine
+	url = https://gitlab.winehq.org/wine/wine.git
+
+[submodule "mesa"]
+	path = upstream/mesa
+	url = https://gitlab.freedesktop.org/mesa/mesa.git
