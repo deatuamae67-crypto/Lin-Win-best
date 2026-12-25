@@ -1,0 +1,43 @@
+name: Upstream baseline
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [foundation/architecture]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - run: python3 tools/verify_upstream.py
+      - run: git submodule status --recursive
+  winrust:
+    needs: verify
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: upstream/winrust
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - run: python tools/verify_upstream.py
+        working-directory: .
+      - run: python -X utf8 scripts/check-zh-tw.py
+      - run: python -X utf8 scripts/check-adr-lines.py
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-all.ps1
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winrust-baseline-x64
+          path: upstream/winrust/target/release/plugin-launcher.exe
+          if-no-files-found: error
