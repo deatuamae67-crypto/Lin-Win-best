@@ -1,0 +1,2 @@
+# Version floor persistence
+Host-side SQLite storage serializes floor updates with BEGIN IMMEDIATE and rejects decreases inside the transaction. Caller must use a trusted protected directory and advance only after an independently authorized successful installation. Database deletion, restoration, malicious modification and crash consistency with external driver installation are not prevented. This is not a complete installation transaction or a tamper-resistant counter. CI validation pending.
