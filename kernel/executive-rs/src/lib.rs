@@ -72,3 +72,6 @@ pub mod drivers;
 pub mod executable;
 pub mod user_memory;
 pub mod ramdisk;
+
+pub mod memfs;
+pub mod surface;
