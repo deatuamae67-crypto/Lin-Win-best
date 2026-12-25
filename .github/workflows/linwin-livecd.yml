@@ -56,10 +56,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: cmake -S upstream/reactos -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/upstream/reactos/toolchain-msvc.cmake" "-DARCH=${{ matrix.arch }}" "-DCMAKE_BUILD_TYPE=Debug"
-      - run: cmake --build build --target livecd
+      - run: cmake --build build --target bootcd
       - run: |
-          if (!(Test-Path build/liveimg.iso -PathType Leaf)) { throw "ReactOS liveimg.iso missing" }
-          Copy-Item build/liveimg.iso build/livecd.iso
+          if (!(Test-Path build/bootcd.iso -PathType Leaf)) { throw "ReactOS bootcd.iso missing" }
+          Copy-Item build/bootcd.iso build/livecd.iso
       - uses: actions/upload-artifact@v4
         with:
           name: linwin-livecd-${{ matrix.arch }}
@@ -78,6 +78,8 @@ jobs:
           name: linwin-livecd-${{ matrix.arch }}
       - run: sudo apt-get update && sudo apt-get install -y xorriso
       - run: |
+          xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee boot-metadata.txt
+          grep -E 'El Torito boot img.*BIOS.*[[:space:]]y[[:space:]]' boot-metadata.txt
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
           for n in behavior storage network graphics audio device system_info opengl d3d memory performance desktop; do test -s "payload/$n.exe" || exit 1; done
           test -s payload/run-tests.cmd

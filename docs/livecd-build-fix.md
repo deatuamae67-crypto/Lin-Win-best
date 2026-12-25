@@ -1,2 +1,2 @@
-# LiveCD artifact fix
-Run 51827010076 compiled both architectures but artifact upload failed. The pinned upstream livecd target emits build/liveimg.iso; normalize the artifact filename to livecd.iso before upload. This corrects the observed missing-file failure, not guest bootability. Revalidate both architectures and ISO boot metadata.
+# Bootable image correction
+Run 51827010076 produced liveimg.iso, not livecd.iso. Further inspection of pinned upstream sdk/cmake/CMakeMacros.cmake shows that the live image file list is appended to the BootCD list. The standalone liveimg is an intermediate image and must not be assumed bootable. Build bootcd instead, normalize its artifact name, verify BIOS El Torito boot metadata and inspect payload. This is a combined install/live medium; actual boot and desktop functionality remain to be tested. Earlier runs are on superseded commits.
