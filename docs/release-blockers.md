@@ -1,0 +1,2 @@
+# Release blockers
+Installed ReactOS x64 diagnostic run 51823667877 failed: repeated kernel initialization messages, no user-space probe marker. Root cause unconfirmed. LiveCD runs 51827010076 and 51827199041 were not complete at review. Do not equate serial activity with usable boot. The release_gate.py tool rejects incomplete image-bound evidence; it checks report structure only, not authenticity, and is not yet wired to publication. Physical hardware and performance evidence are mandatory for a usable release. No security enforcement claim until negative tests pass.
