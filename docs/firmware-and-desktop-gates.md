@@ -1,0 +1,2 @@
+# Firmware and desktop gates
+UEFI probes use Q35 and OVMF without Secure Boot enforcement. A serial marker is early activity only; absence may mean unsupported boot media or a failed boot. Keep BIOS tests independently. For WinRust, compare direct imported DLL names with extracted NT system files before checking architecture, exports, API sets, delay imports, transitive dependencies and actual execution. A filename match is not API compatibility. No firmware or desktop support claim is made by these probes.

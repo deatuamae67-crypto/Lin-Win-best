@@ -1,0 +1,40 @@
+name: NT x64 UEFI boot probes
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/nt-uefi-boot.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [reactos, libernt]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.system }}-baseline-x64
+          run-id: 51799328691
+          github-token: ${{ github.token }}
+          path: image
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf
+      - env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          mapfile -t images < <(find image -iname '*.iso' -type f)
+          test "${#images[@]}" = 1
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
+          sha256sum "${images[0]}" > image.sha256
+          timeout 240 qemu-system-x86_64 -machine q35 -accel tcg -m 2048 -nic none -display none -monitor none -serial file:serial.log -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd -cdrom "${images[0]}" -boot d || test "$?" = 124
+          grep -iF "$SYSTEM" serial.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nt-uefi-${{ matrix.system }}
+          path: |
+            serial.log
+            image.sha256
