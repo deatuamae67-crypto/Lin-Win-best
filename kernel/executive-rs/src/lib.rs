@@ -164,3 +164,5 @@ pub mod virtio_block;
 pub mod acpi_table;
 
 pub mod rsdp;
+
+pub mod gdt;
