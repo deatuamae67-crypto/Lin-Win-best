@@ -142,3 +142,5 @@ pub mod pcm_gain;
 pub mod pci_bar;
 
 pub mod rect;
+
+pub mod dns_query;
