@@ -1,0 +1,9 @@
+[submodule "reactos"]
+	path = upstream/reactos
+	url = https://github.com/reactos/reactos.git
+[submodule "libernt"]
+	path = upstream/libernt
+	url = https://github.com/LiberNT/LiberNT.git
+[submodule "winrust"]
+	path = upstream/winrust
+	url = https://github.com/HuhDept/WinRust.git
