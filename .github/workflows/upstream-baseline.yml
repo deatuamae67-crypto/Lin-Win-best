@@ -66,3 +66,32 @@ jobs:
           name: reactos-baseline-x64
           path: build-reactos/bootcd.iso
           if-no-files-found: error
+  libernt:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools
+      - name: Install RosBE from pinned bootstrap revision
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/2bdf34fa70f68c3bff70820c01c7f8e052770ecc/rosbe-unix-bootstrap.sh -o /tmp/rosbe-bootstrap.sh
+          sh /tmp/rosbe-bootstrap.sh
+      - name: Configure and build
+        working-directory: upstream/libernt
+        run: |
+          . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+          ./configure.sh -a amd64 --clang -DREACTOS_TARGET_NT=0xA00
+          ninja -C output-Clang-amd64-debug submodules
+          ninja -C output-Clang-amd64-debug liberntiso
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libernt-baseline-x64
+          path: upstream/libernt/output-Clang-amd64-debug/LiberNT.iso
+          if-no-files-found: error
