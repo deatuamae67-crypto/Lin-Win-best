@@ -1,0 +1,2 @@
+# Local execution smoke
+A one-shot Linux-only integration fixture decodes a request on stdin, accepts only the fixed /bin/echo LINWIN_GUEST_EXEC_READY invocation, launches that process without a shell and returns the response on stdout. It is not a general launcher, network service, authenticated transport or sandbox. The fixed fixture deliberately avoids unbounded arbitrary child output. Next gate: run this binary inside a disposable Linux VM over a dedicated channel.
