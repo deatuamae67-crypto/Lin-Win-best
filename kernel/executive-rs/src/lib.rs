@@ -292,3 +292,5 @@ pub mod fat_timestamp;
 pub mod path_component;
 
 pub mod gpt_guid;
+
+pub mod ext_inode_location;
