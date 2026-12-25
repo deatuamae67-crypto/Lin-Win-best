@@ -39,7 +39,7 @@ jobs:
             & cl @argsList
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          & cl /nologo /W4 /MT /GS native/nt_limited_launch.c "/Fe:$dest/nt-limited-launch.exe" /link /DYNAMICBASE /NXCOMPAT
+          & cl /nologo /W4 /MT /GS native/nt_limited_launch.c "/Fe:$dest/nt-limited-launch.exe" advapi32.lib /link /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |

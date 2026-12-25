@@ -1,8 +1,9 @@
 /* Explicit-path, resource-limited launcher. Not a security sandbox. */
 #include <windows.h>
 #include <stdio.h>
+#include <wchar.h>
 int wmain(int argc,wchar_t **argv){
- HANDLE job=NULL;
+ HANDLE job=NULL, token=NULL, restricted=NULL;
  STARTUPINFOW si={0};
  PROCESS_INFORMATION pi={0};
  JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim={0};
@@ -18,8 +19,11 @@ int wmain(int argc,wchar_t **argv){
  lim.BasicLimitInformation.ActiveProcessLimit=1;
  lim.ProcessMemoryLimit=256u*1024u*1024u;
  if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&lim,sizeof lim))goto done;
+ /* Disable privileges before creating the child; never fall back to the original token. */
+ if(!OpenProcessToken(GetCurrentProcess(),TOKEN_DUPLICATE|TOKEN_QUERY|TOKEN_ASSIGN_PRIMARY,&token))goto done;
+ if(!CreateRestrictedToken(token,DISABLE_MAX_PRIVILEGE,0,NULL,0,NULL,0,NULL,&restricted))goto done;
  si.cb=sizeof si;
- if(!CreateProcessW(argv[1],cmd,NULL,NULL,FALSE,CREATE_SUSPENDED,NULL,NULL,&si,&pi))goto done;
+ if(!CreateProcessAsUserW(restricted,argv[1],cmd,NULL,NULL,FALSE,CREATE_SUSPENDED,NULL,NULL,&si,&pi))goto done;
  if(!AssignProcessToJobObject(job,pi.hProcess)||ResumeThread(pi.hThread)==(DWORD)-1){
   TerminateProcess(pi.hProcess,1);goto done;
  }
@@ -29,6 +33,8 @@ int wmain(int argc,wchar_t **argv){
  if(!GetExitCodeProcess(pi.hProcess,&code))code=1;
  done:
  if(job)CloseHandle(job);
+ if(restricted)CloseHandle(restricted);
+ if(token)CloseHandle(token);
  if(pi.hThread)CloseHandle(pi.hThread);
  if(pi.hProcess)CloseHandle(pi.hProcess);
  return (int)code;

@@ -1,0 +1,2 @@
+# Restricted native launch
+The launcher now requires a restricted primary token with DISABLE_MAX_PRIVILEGE before creating the suspended child. Failure is fatal, with no unrestricted fallback. This does not remove administrator group membership, deny filesystem or network access, or provide a security sandbox. SeChangeNotifyPrivilege is retained by Windows. CreateProcessAsUser support and behavior must be validated on the target NT guest. Only trusted executables are supported.
