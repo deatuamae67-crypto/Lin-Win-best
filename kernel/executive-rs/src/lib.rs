@@ -216,3 +216,5 @@ pub mod ext_dir;
 pub mod ntfs_fixup;
 
 pub mod gpt_overlap;
+
+pub mod block_slice;
