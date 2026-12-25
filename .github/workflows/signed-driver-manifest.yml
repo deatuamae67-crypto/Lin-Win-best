@@ -1,9 +1,9 @@
 name: Signed driver manifest tests
 on:
   push:
-    paths: ['tools/*driver*py', 'tests/test*driver*py', 'tools/install_journal.py', 'tests/test_install_journal.py', 'tools/install_backup.py', 'tests/test_install_backup.py', '.github/workflows/signed-driver-manifest.yml']
+    paths: ['tools/*driver*py', 'tests/test*driver*py', 'tools/install_journal.py', 'tests/test_install_journal.py', 'tools/install_backup.py', 'tests/test_install_backup.py', 'tools/staged_install.py', 'tests/test_staged_install.py', '.github/workflows/signed-driver-manifest.yml']
   pull_request:
-    paths: ['tools/*driver*py', 'tests/test*driver*py', 'tools/install_journal.py', 'tests/test_install_journal.py', 'tools/install_backup.py', 'tests/test_install_backup.py', '.github/workflows/signed-driver-manifest.yml']
+    paths: ['tools/*driver*py', 'tests/test*driver*py', 'tools/install_journal.py', 'tests/test_install_journal.py', 'tools/install_backup.py', 'tests/test_install_backup.py', 'tools/staged_install.py', 'tests/test_staged_install.py', '.github/workflows/signed-driver-manifest.yml']
 permissions:
   contents: read
 jobs:
@@ -26,3 +26,4 @@ jobs:
       - run: python -m unittest discover -s tests -p test_driver_policy_state.py
       - run: python -m unittest discover -s tests -p test_install_journal.py
       - run: python -m unittest discover -s tests -p test_install_backup.py
+      - run: python -m unittest discover -s tests -p test_staged_install.py
