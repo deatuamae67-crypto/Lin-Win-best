@@ -1,0 +1,26 @@
+name: ReactOS installed guest diagnostics
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/reactos-installed-diagnostics.yml','tools/nt_vm_diagnostics.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: reactos-installed-probe-iso
+          run-id: 51818965576
+          github-token: ${{ github.token }}
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils
+      - run: python3 tools/nt_vm_diagnostics.py bootcdregtest.iso
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reactos-install-diagnostics
+          path: diagnostics/
