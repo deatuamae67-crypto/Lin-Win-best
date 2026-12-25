@@ -1,0 +1,1 @@
+pub fn mix(dst:&mut[i16],src:&[i16])->Option<()>{if dst.len()!=src.len(){return None}for (d,s) in dst.iter_mut().zip(src){*d=d.saturating_add(*s);}Some(())} #[test]fn clip(){let mut d=[32767];mix(&mut d,&[1]);assert_eq!(d,[32767]);}
