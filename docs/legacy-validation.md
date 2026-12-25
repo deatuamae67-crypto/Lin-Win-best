@@ -1,0 +1,2 @@
+# Legacy NT validation
+The matrix uses the same pinned x86 ISO for each CPU model: Pentium III, Athlon and Core 2 Duo, 512 MiB RAM, BIOS and QEMU TCG. The required serial marker demonstrates only early guest activity, not successful installation, desktop readiness, real hardware support or application compatibility. Failures must be investigated independently for each base. No security feature is disabled to pass this test.
