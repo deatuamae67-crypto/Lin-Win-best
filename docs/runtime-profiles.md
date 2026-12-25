@@ -1,0 +1,2 @@
+# Runtime profiles
+The hardware-profile crate is a pure policy prototype. RAM, core count and verified virtualization availability are supplied by the caller; no hardware discovery or service changes occur yet. Guest memory is capped at one quarter of RAM and 4096 MiB, with no automatic guest below 4096 MiB. This is a conservative initial policy, not a measured minimum. Security settings are not profile-dependent. Legacy machines without virtualization need a separately validated execution backend; never silently execute an ELF as PE.
