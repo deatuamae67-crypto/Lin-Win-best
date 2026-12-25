@@ -1,0 +1,54 @@
+name: Linux stable baseline
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['.github/workflows/linux-baseline.yml', 'tools/upstream_inventory.py', 'upstream/sources.lock.json']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/upstream_inventory.py > inventory.spdx.json
+      - run: |
+          python3 -m pip install spdx-tools==0.8.3
+          pyspdxtools -i inventory.spdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-source-inventory
+          path: inventory.spdx.json
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --depth 1 upstream/linux-stable
+      - name: Verify pinned revision
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          expected = next(s["commit"] for s in json.load(open("upstream/sources.lock.json"))["sources"] if s["name"] == "linux-stable")
+          actual = subprocess.check_output(["git", "-C", "upstream/linux-stable", "rev-parse", "HEAD"], text=True).strip()
+          assert actual == expected, (actual, expected)
+          PY
+      - run: sudo apt-get update && sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev dwarves
+      - name: Build x86-64 kernel
+        working-directory: upstream/linux-stable
+        run: |
+          make ARCH=x86 x86_64_defconfig
+          make ARCH=x86 -j"$(nproc)" bzImage
+          sha256sum arch/x86/boot/bzImage > kernel.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-stable-x86-64
+          path: |
+            upstream/linux-stable/arch/x86/boot/bzImage
+            upstream/linux-stable/kernel.sha256
+            upstream/linux-stable/.config
+          include-hidden-files: true
+          if-no-files-found: error
