@@ -1,0 +1,1 @@
+#[derive(Debug,PartialEq,Eq)]pub enum Import{Ordinal(u16),NameRva(u32),End}pub fn decode(v:u64)->Option<Import>{if v==0{return Some(Import::End)}if v>>63!=0{if v&0x7fff_ffff_ffff_0000!=0{return None}Some(Import::Ordinal(v as u16))}else{Some(Import::NameRva(u32::try_from(v).ok()?))}} #[test]fn ordinal(){assert_eq!(decode((1u64<<63)|42),Some(Import::Ordinal(42)));}

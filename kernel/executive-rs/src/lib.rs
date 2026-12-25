@@ -318,3 +318,5 @@ pub mod elf_dynamic;
 pub mod pe_import;
 
 pub mod elf_string;
+
+pub mod pe_thunk;
