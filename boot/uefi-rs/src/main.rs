@@ -81,7 +81,7 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo)->!{serial(b"PANIC\n");halt()}
 
-extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; fn hal_serial_read_byte()->i32; fn hal_cpu_relax(); fn hal_pci_read(address:u32)->u32; }
+extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; fn hal_serial_read_byte()->i32; fn hal_cpu_relax(); fn hal_ata_read_sector(lba:u32,dst:*mut u8)->u32; fn hal_pci_read(address:u32)->u32; }
 fn serial_init(){unsafe{hal_serial_init()}}
 fn serial(bytes:&[u8]){unsafe{hal_serial_write_bytes(bytes.as_ptr(),bytes.len())}}
 fn halt()->!{unsafe{hal_halt_forever()}}
@@ -125,11 +125,12 @@ fn kernel_entry(info:&BootInfo,map:&[u8])->!{
  loop {
  let key=unsafe{hal_serial_read_byte()};
  match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | p PCI inventory | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | p PCI inventory | d disk probe | q halt\n"),
  109=>{serial(b"Conventional pages: ");decimal(pages);serial(b"\n");},
  108=>{let mut buf=[0u8;256];if let Ok(node)=fs.lookup(linwin_executive::vfs::InodeId(1),b"boot.log"){if let Ok(n)=fs.read(node,0,&mut buf){serial(&buf[..n]);serial(b"\n");}}},
  115=>{if let Some(id)=scheduler.next(){serial(b"Selected thread: ");decimal(id);serial(b"\n");}},
  112=>pci_inventory(),
+ 100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }
