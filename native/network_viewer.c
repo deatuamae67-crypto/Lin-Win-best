@@ -31,6 +31,7 @@ static void refresh(void){
  {IP_ADAPTER_UNICAST_ADDRESS *u;IP_ADAPTER_DNS_SERVER_ADDRESS *d;
  for(u=a->FirstUnicastAddress;u;u=u->Next)address_line(L"IP",u->Address);
  for(d=a->FirstDnsServerAddress;d;d=d->Next)address_line(L"DNS",d->Address);
+ if(a->Description){_snwprintf_s(line,1024,_TRUNCATE,L"    Description: %ls",a->Description);SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
  _snwprintf_s(line,1024,_TRUNCATE,L"    DHCP: %ls | interface type: %lu",(a->Flags&IP_ADAPTER_DHCP_ENABLED)?L"enabled":L"not enabled",a->IfType);
  SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);}
  }
