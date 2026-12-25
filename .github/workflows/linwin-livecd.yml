@@ -91,7 +91,19 @@ jobs:
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe
-          sha256sum livecd.iso
+          sha256sum livecd.iso > image-sha256.txt
+          if grep -E 'El Torito boot img.*UEFI.*[[:space:]]y[[:space:]]' boot-metadata.txt; then
+            echo "UEFI boot entry present (execution unverified)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "UEFI boot entry absent; BIOS-only image" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linwin-firmware-metadata-${{ matrix.arch }}
+          path: |
+            boot-metadata.txt
+            image-sha256.txt
   boot:
     name: Kernel boot smoke (not desktop validation)
     needs: inspect
