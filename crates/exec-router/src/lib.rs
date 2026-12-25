@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub mod route;
+pub mod macho;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Format { PeX86, PeX64, ElfX86, ElfX64, Unsupported }
 pub fn classify(b: &[u8]) -> Format {

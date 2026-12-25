@@ -1,0 +1,2 @@
+# Mach-O metadata
+The Rust inspector handles thin 32/64-bit little/big endian headers, CPU type and bounded load commands. It reports declared platform identifiers from LC_BUILD_VERSION and legacy macOS/iPhoneOS commands. Legacy iPhoneOS metadata does not distinguish simulator binaries. Universal/fat binaries, signatures, encryption, executable validation and launch are not implemented. Reference: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
