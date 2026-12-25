@@ -106,3 +106,5 @@ pub mod fat_chain;
 pub mod ipv4_tx;
 
 pub mod ethernet_tx;
+
+pub mod ping;
