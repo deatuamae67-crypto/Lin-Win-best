@@ -230,3 +230,5 @@ pub mod udp_checksum;
 pub mod dns_label_decode;
 
 pub mod dhcp_lease;
+
+pub mod pixel_blend;
