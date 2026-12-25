@@ -246,3 +246,5 @@ pub mod ring3_flags;
 pub mod canonical_va;
 
 pub mod user_span;
+
+pub mod page_permissions;
