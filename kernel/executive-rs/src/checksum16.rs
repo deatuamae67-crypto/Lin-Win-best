@@ -1,0 +1,1 @@
+pub fn checksum(b:&[u8])->u16{let mut s=0u32;for c in b.chunks(2){s+=u32::from(u16::from_be_bytes([c[0],*c.get(1).unwrap_or(&0)]));s=(s&65535)+(s>>16);}!(s as u16)} #[test]fn empty(){assert_eq!(checksum(&[]),65535);}
