@@ -190,3 +190,5 @@ pub mod crc32;
 pub mod align_checked;
 
 pub mod io_range;
+
+pub mod mmio_range;
