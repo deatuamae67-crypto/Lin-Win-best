@@ -152,3 +152,5 @@ pub mod ps2_keys;
 pub mod virtio_status;
 
 pub mod nvme_capacity;
+
+pub mod file_access;
