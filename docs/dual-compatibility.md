@@ -9,4 +9,4 @@ Target a lightweight Windows 10-like desktop, not a redistribution of proprietar
 - Default to local accounts, minimal services, no advertising or optional telemetry, and explicit opt-in for additional packages.
 - Test PE/Win32 and ELF applications, graphics, networking, isolation and updates independently. Do not promise driver compatibility.
 
-Pending sources: Linux stable, Wine and Mesa from their canonical non-GitHub repositories. Verify exact revisions before pinning. All newly referenced upstreams require checkout and license/build validation.
+Linux stable (6.18.y), Wine and Mesa are now pinned from canonical remotes, as resolved by discovery run 51801903315. All newly referenced upstreams require checkout and license/build validation. Stable branch selection is provisional; track supported release and security status independently.
