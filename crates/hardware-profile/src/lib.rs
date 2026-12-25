@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+pub mod cpu;
+pub mod services;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Profile { Legacy, Low, Mid, High }
 #[derive(Debug, PartialEq, Eq)]
