@@ -154,3 +154,5 @@ pub mod virtio_status;
 pub mod nvme_capacity;
 
 pub mod file_access;
+
+pub mod ahci_fis;
