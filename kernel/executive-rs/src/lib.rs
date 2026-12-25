@@ -316,3 +316,5 @@ pub mod socket_ports;
 pub mod elf_dynamic;
 
 pub mod pe_import;
+
+pub mod elf_string;
