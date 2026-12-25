@@ -7,3 +7,39 @@
 [submodule "winrust"]
 	path = upstream/winrust
 	url = https://github.com/HuhDept/WinRust.git
+
+[submodule "linux"]
+	path = upstream/linux
+	url = https://github.com/torvalds/linux.git
+
+[submodule "wsl"]
+	path = upstream/wsl
+	url = https://github.com/microsoft/WSL.git
+
+[submodule "wsl2-linux-kernel"]
+	path = upstream/wsl2-linux-kernel
+	url = https://github.com/microsoft/WSL2-Linux-Kernel.git
+
+[submodule "wslg"]
+	path = upstream/wslg
+	url = https://github.com/microsoft/wslg.git
+
+[submodule "terminal"]
+	path = upstream/terminal
+	url = https://github.com/microsoft/terminal.git
+
+[submodule "powershell"]
+	path = upstream/powershell
+	url = https://github.com/PowerShell/PowerShell.git
+
+[submodule "winget"]
+	path = upstream/winget
+	url = https://github.com/microsoft/winget-cli.git
+
+[submodule "dxvk"]
+	path = upstream/dxvk
+	url = https://github.com/doitsujin/dxvk.git
+
+[submodule "vkd3d-proton"]
+	path = upstream/vkd3d-proton
+	url = https://github.com/HansKristian-Work/vkd3d-proton.git
