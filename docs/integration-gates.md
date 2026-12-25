@@ -1,0 +1,2 @@
+# Parallel integration gates
+Proceed with independent development without waiting for unrelated builds. Do not mark a gate passed without evidence. Installed NT guest must run the same PE probes used on reference Windows. Linux guest boot is not NT/Linux integration. Desktop, storage, network, update signing and isolation each require functional tests. Keep x86 and x64 targets and use disposable VM disks only for unattended installation. No release or merge of known failing gates.
