@@ -1,0 +1,17 @@
+name: x86 component tests
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['crates/**', '.github/workflows/x86-components.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - run: rustup toolchain install 1.85.0 --profile minimal --target i686-unknown-linux-gnu
+      - run: cargo +1.85.0 test --target i686-unknown-linux-gnu --manifest-path crates/Cargo.toml
