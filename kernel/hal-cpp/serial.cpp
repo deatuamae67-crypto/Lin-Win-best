@@ -11,3 +11,6 @@ extern "C" void hal_serial_write_bytes(const uint8_t* p,size_t n){hal::serial::w
 extern "C" [[noreturn]] void hal_halt_forever(){for(;;)asm volatile("cli; hlt":::"memory");}
 
 extern "C" void hal_serial_init(){hal::serial::init();}
+
+extern "C" int hal_serial_read_byte(){if(!(in(port+5)&1))return -1;return in(port);}
+extern "C" void hal_cpu_relax(){asm volatile("pause");}

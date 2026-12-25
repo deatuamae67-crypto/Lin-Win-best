@@ -81,7 +81,7 @@ pub extern "efiapi" fn efi_main(image:*mut c_void, system:*mut SystemTable)->Sta
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo)->!{serial(b"PANIC\n");halt()}
 
-extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; }
+extern "C" { fn hal_serial_init(); fn hal_serial_write_bytes(p:*const u8,n:usize); fn hal_halt_forever()->!; fn hal_serial_read_byte()->i32; fn hal_cpu_relax(); }
 fn serial_init(){unsafe{hal_serial_init()}}
 fn serial(bytes:&[u8]){unsafe{hal_serial_write_bytes(bytes.as_ptr(),bytes.len())}}
 fn halt()->!{unsafe{hal_halt_forever()}}
@@ -121,6 +121,18 @@ fn kernel_entry(info:&BootInfo,map:&[u8])->!{
  let mut ipc=Mailbox::<4>::new();
  if ipc.send(Message{opcode:1,length:0,payload:[0;64]}).is_ok()&&ipc.receive().is_ok(){serial(b"INFO IPC initialized\n");}
  if pages>0{paint(info);}
- serial(b"INFO executive bring-up finished; no user mode yet\n");
- halt()
+ serial(b"INFO executive monitor ready; press ? for commands\n");
+ loop {
+ let key=unsafe{hal_serial_read_byte()};
+ match key {
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | q halt\n"),
+ 109=>{serial(b"Conventional pages: ");decimal(pages);serial(b"\n");},
+ 108=>{let mut buf=[0u8;256];if let Ok(node)=fs.lookup(linwin_executive::vfs::InodeId(1),b"boot.log"){if let Ok(n)=fs.read(node,0,&mut buf){serial(&buf[..n]);serial(b"\n");}}},
+ 115=>{if let Some(id)=scheduler.next(){serial(b"Selected thread: ");decimal(id);serial(b"\n");}},
+ 113=>halt(),
+ _=>unsafe{hal_cpu_relax()},
+ }
+ }
 }
+
+fn decimal(mut value:u64){let mut b=[0u8;20];let mut i=b.len();loop{i-=1;b[i]=b'0'+(value%10) as u8;value/=10;if value==0{break}}serial(&b[i..]);}
