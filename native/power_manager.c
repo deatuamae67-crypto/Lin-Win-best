@@ -30,7 +30,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(!SetSuspendState(FALSE,FALSE,FALSE))MessageBoxW(h,L"Suspend failed or is unsupported.",L"Lin-Win Power",MB_OK|MB_ICONERROR);
  refresh();}
  return 0;
- case WM_POWERBROADCAST:refresh();return TRUE;
+ case WM_POWERBROADCAST:if(w==PBT_APMPOWERSTATUSCHANGE||w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND)refresh();return TRUE;
  case WM_DESTROY:PostQuitMessage(0);return 0;
  default:return DefWindowProcW(h,m,w,l);}
 }
