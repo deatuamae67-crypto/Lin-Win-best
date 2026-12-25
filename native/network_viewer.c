@@ -25,7 +25,8 @@ static void refresh(void){
  buf=HeapAlloc(GetProcessHeap(),0,size);if(!buf)break;
  rc=GetAdaptersAddresses(AF_UNSPEC,0,NULL,buf,&size);
  }
- if(rc==NO_ERROR&&buf){
+ if(rc==ERROR_NO_DATA){SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"No network adapters found");}
+ else if(rc==NO_ERROR&&buf){
  for(a=buf;a;a=a->Next){wchar_t line[1024];_snwprintf_s(line,1024,_TRUNCATE,L"%ls | interface %lu | status %u | MTU %lu",a->FriendlyName?a->FriendlyName:L"(unnamed)",a->IfIndex,(unsigned)a->OperStatus,a->Mtu);SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);
  {IP_ADAPTER_UNICAST_ADDRESS *u;IP_ADAPTER_DNS_SERVER_ADDRESS *d;
  for(u=a->FirstUnicastAddress;u;u=u->Next)address_line(L"IP",u->Address);
