@@ -1,0 +1,2 @@
+# Desktop and hardware acceptance
+GDI fixture writes and reads a pixel in a memory bitmap. Audio fixture enumerates waveOut devices; zero devices is permitted on headless CI and does not prove playback. SetupAPI fixture enumerates present devices, not driver functionality. Run identical binaries on installed NT guests. Subsequent gates require actual audio playback/capture, accelerated graphics, Vulkan/OpenGL/Direct3D, USB, storage and network device I/O, and physical hardware testing. Do not mark any of those supported from reference Windows results.
