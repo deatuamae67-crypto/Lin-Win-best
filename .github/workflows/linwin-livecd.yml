@@ -76,6 +76,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/application_manager.c "/Fe:$dest/application-manager.exe" user32.lib advapi32.lib shell32.lib comdlg32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/audio_manager.c "/Fe:$dest/audio-manager.exe" user32.lib winmm.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
@@ -132,6 +134,7 @@ jobs:
           test -s payload/desktop-launcher.exe
           test -s payload/security-panel.exe
           test -s payload/application-manager.exe
+          test -s payload/audio-manager.exe
           test -s payload/control-center.exe
           test -s payload/storage-viewer.exe
           test -s payload/device-viewer.exe
