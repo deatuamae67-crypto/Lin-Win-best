@@ -1,0 +1,2 @@
+# NT/Linux guest transport acceptance contract
+Use a separately provisioned Linux guest, with no network or host filesystem sharing by default. The first transport is a bounded request/response channel, not a Linux syscall emulator. Requests carry a protocol version, request ID, executable path and argument vector; never concatenate a shell command. Reject unknown versions, oversized messages and invalid UTF-8. Guest exit status is distinct from transport failure. Require authentication before exposing any host resources. Native ELF on NT remains a separate research track.
