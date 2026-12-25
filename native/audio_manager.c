@@ -22,7 +22,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  WAVEFORMATEX fmt={0};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=2;fmt.nSamplesPerSec=44100;fmt.wBitsPerSample=16;fmt.nBlockAlign=4;fmt.nAvgBytesPerSec=176400;
  status=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,12,340,28,h,NULL,NULL,NULL);
  slider=CreateWindowW(L"BUTTON",L"50%",WS_CHILD|WS_VISIBLE,120,48,90,30,h,(HMENU)(INT_PTR)2,NULL,NULL);
- if(!status||!slider||!(muteButton=CreateWindowW(L"BUTTON",L"Mute",WS_CHILD|WS_VISIBLE,12,48,90,30,h,(HMENU)(INT_PTR)1,NULL,NULL))||!CreateWindowW(L"BUTTON",L"100%",WS_CHILD|WS_VISIBLE,228,48,90,30,h,(HMENU)(INT_PTR)3,NULL,NULL))return -1;
+ if(!status||!slider||!(muteButton=CreateWindowW(L"BUTTON",L"Mute",WS_CHILD|WS_VISIBLE,12,48,90,30,h,(HMENU)(INT_PTR)1,NULL,NULL))||!(maxButton=CreateWindowW(L"BUTTON",L"100%",WS_CHILD|WS_VISIBLE,228,48,90,30,h,(HMENU)(INT_PTR)3,NULL,NULL)))return -1;
  if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)device=NULL;
  refresh();return 0;}
  case WM_COMMAND:if(LOWORD(w)>=1&&LOWORD(w)<=3)volume(h,(LOWORD(w)-1)*50);return 0;
