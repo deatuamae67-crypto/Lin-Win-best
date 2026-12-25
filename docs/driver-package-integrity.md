@@ -1,0 +1,2 @@
+# Driver package integrity
+Host-side Python 3.12 staging diagnostic. Supply a JSON mapping of relative file names to SHA-256 hex digests from an independently trusted source, outside the package directory. Checks exact file inventory and contents. Not a signed manifest verifier, INF parser or installation gate. Use only a stable trusted staging directory: concurrent replacement and all filesystem aliasing cases are not prevented. CI tests are separate from LiveCD builds.
