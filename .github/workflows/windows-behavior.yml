@@ -1,0 +1,29 @@
+name: Windows behavior reference
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tests/windows/behavior_probe.c', '.github/workflows/windows-behavior.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - shell: pwsh
+        run: |
+          cl /nologo /W4 /O2 /MT tests/windows/behavior_probe.c /Fe:behavior_probe.exe /link advapi32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = & .\behavior_probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result
+          if ($result -notcontains 'LINWIN_WIN_BEHAVIOR_READY') { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-behavior-probe
+          path: behavior_probe.exe
