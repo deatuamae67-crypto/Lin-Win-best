@@ -22,6 +22,22 @@ static void property(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info,DWORD prop
         pos=end+1;
     }
 }
+static void driver_metadata(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info) {
+    static const wchar_t *keys[]={L"DriverVersion",L"ProviderName",L"DriverDate",L"InfPath",L"InfSection"};
+    HKEY key=SetupDiOpenDevRegKey(devices,info,DICS_FLAG_GLOBAL,0,DIREG_DRV,KEY_QUERY_VALUE);
+    unsigned i;
+    if(key==INVALID_HANDLE_VALUE)return;
+    for(i=0;i<sizeof keys/sizeof keys[0];++i) {
+        wchar_t value[512]={0},line[600];
+        DWORD bytes=sizeof value,type=0;
+        if(RegQueryValueExW(key,keys[i],NULL,&type,(LPBYTE)value,&bytes)!=ERROR_SUCCESS ||
+           type!=REG_SZ || bytes>sizeof value || bytes%sizeof(wchar_t))continue;
+        value[511]=0;
+        swprintf_s(line,600,L"    %ls: %ls",keys[i],value);
+        if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
+    }
+    RegCloseKey(key);
+}
 static void refresh(HWND h) {
     HWND list=GetDlgItem(h,101);
     HDEVINFO devices=SetupDiGetClassDevsW(NULL,NULL,NULL,DIGCF_ALLCLASSES|DIGCF_PRESENT);
@@ -64,6 +80,7 @@ static void refresh(HWND h) {
         property(list,devices,&info,SPDRP_SERVICE,L"Service");
         property(list,devices,&info,SPDRP_DRIVER,L"Driver key");
         property(list,devices,&info,SPDRP_MFG,L"Manufacturer");
+        driver_metadata(list,devices,&info);
     }
     if(i==16384)SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Enumeration limit reached");
     SendMessageW(list,LB_SETHORIZONTALEXTENT,2400,0);
