@@ -68,3 +68,7 @@ pub mod paging;
 pub mod vfs;
 pub mod sched;
 pub mod drivers;
+
+pub mod executable;
+pub mod user_memory;
+pub mod ramdisk;
