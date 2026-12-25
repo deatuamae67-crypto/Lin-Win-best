@@ -2,7 +2,7 @@
 import hashlib
 from pathlib import Path
 from tools.install_backup import backup_existing, copy_atomic, restore
-from tools.install_journal import prepare, transition
+from tools.install_journal import prepare, transition, pending, record_backup, recovery_record
 
 def digest(path):
     with Path(path).open("rb") as stream:
@@ -25,6 +25,7 @@ def install(database, target, update, backup_dir, expected_hash):
     except Exception:
         transition(database, op, "prepared", "aborted")
         raise
+    record_backup(database, op, str(backup.resolve()), original)
     transition(database, op, "prepared", "applying")
     state = "applying"
     try:
@@ -44,3 +45,22 @@ def install(database, target, update, backup_dir, expected_hash):
         raise
     transition(database, op, "verifying", "committed")
     return op
+
+def recover_pending(database):
+    """Run only with exclusive ownership of the trusted staging environment."""
+    for op, target, state in pending(database):
+        if state == "prepared":
+            transition(database, op, state, "aborted")
+            continue
+        record = recovery_record(database, op)
+        if record is None:
+            raise ValueError("missing recovery metadata: " + op)
+        backup, original = record
+        if digest(backup) != original:
+            raise ValueError("invalid backup: " + op)
+        if state != "recovery_required":
+            transition(database, op, state, "recovery_required")
+        restore(backup, target)
+        if digest(target) != original:
+            raise ValueError("restore verification failed: " + op)
+        transition(database, op, "recovery_required", "rolled_back")

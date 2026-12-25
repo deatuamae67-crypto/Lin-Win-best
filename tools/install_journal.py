@@ -19,6 +19,7 @@ def transaction(database):
             db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, target TEXT NOT NULL, state TEXT NOT NULL)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS active_target ON operations(target) WHERE state NOT IN ('committed','aborted','rolled_back')")
             db.execute("CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, operation TEXT NOT NULL, state TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS recovery (operation TEXT PRIMARY KEY, backup TEXT NOT NULL, original_hash TEXT NOT NULL)")
             yield db
             db.execute("COMMIT")
         except BaseException:
@@ -47,3 +48,13 @@ def transition(database, operation, expected, next_state):
 def pending(database):
     with transaction(database) as db:
         return db.execute("SELECT id,target,state FROM operations WHERE state NOT IN ('committed','aborted','rolled_back') ORDER BY id").fetchall()
+
+def record_backup(database, operation, backup, original_hash):
+    with transaction(database) as db:
+        if db.execute("SELECT state FROM operations WHERE id=?", (operation,)).fetchone() != ("prepared",):
+            raise ValueError("operation not prepared")
+        db.execute("INSERT INTO recovery VALUES (?,?,?)", (operation, backup, original_hash))
+
+def recovery_record(database, operation):
+    with transaction(database) as db:
+        return db.execute("SELECT backup,original_hash FROM recovery WHERE operation=?", (operation,)).fetchone()
