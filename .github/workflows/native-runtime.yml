@@ -1,0 +1,57 @@
+name: Native runtime smoke tests
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['native/**','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
+  pull_request:
+    paths: ['native/**','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
+permissions:
+  contents: read
+concurrency:
+  group: native-runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86
+            target: i686-pc-windows-msvc
+          - arch: amd64
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          & cl /nologo /W4 /MT /GS native/nt_limited_launch.c /Fe:smoke/nt-limited-launch.exe advapi32.lib /link /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS tests/windows/token_probe.c /Fe:smoke/token.exe advapi32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS tests/windows/launch_exit_probe.c /Fe:smoke/exit-probe.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: |
+          rustup toolchain install 1.85.0 --profile minimal --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.85.0 test --manifest-path crates/Cargo.toml --target ${{ matrix.target }} -p exec-router -p hardware-profile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.85.0 build --manifest-path crates/Cargo.toml --target ${{ matrix.target }} -p exec-router
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item crates/target/${{ matrix.target }}/debug/exec-router.exe smoke/
+      - run: |
+          & ./smoke/nt-limited-launch.exe "$pwd/smoke/token.exe".Replace('/','\')
+          if ($LASTEXITCODE -ne 0) { throw "Restricted token test failed" }
+          & ./smoke/nt-limited-launch.exe "$pwd/smoke/exit-probe.exe".Replace('/','\')
+          if ($LASTEXITCODE -ne 37) { throw "Child exit code not propagated" }
+          & ./smoke/exec-router.exe "$pwd/smoke/token.exe".Replace('/','\') --launch-trusted
+          if ($LASTEXITCODE -ne 0) { throw "Router integration failed" }
+          & ./smoke/exec-router.exe "$pwd/smoke/missing.exe".Replace('/','\') --launch-trusted
+          if ($LASTEXITCODE -eq 0) { throw "Missing file accepted" }
+          exit 0
