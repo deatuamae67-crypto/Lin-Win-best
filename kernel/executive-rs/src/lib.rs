@@ -306,3 +306,5 @@ pub mod gpt_entry_crc;
 pub mod tcp_checksum;
 
 pub mod ipv6_prefix;
+
+pub mod ipv4_fragment;
