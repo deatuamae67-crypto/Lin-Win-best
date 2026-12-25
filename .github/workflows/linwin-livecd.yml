@@ -2,13 +2,18 @@ name: LinWin experimental LiveCD
 on:
   push:
     branches: [foundation/dual-compatibility]
-    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
+    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
 concurrency:
   group: linwin-livecd-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  transcript-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - run: python -m unittest discover -s tests -p test_guest_suite_result.py
   image:
     runs-on: windows-2022
     timeout-minutes: 180
