@@ -14,8 +14,12 @@ jobs:
           persist-credentials: false
       - run: python3 tools/dependency_inventory.py > dependency-inventory.json
       - run: python3 -m json.tool dependency-inventory.json
+      - run: python3 tools/source_spdx.py > source.spdx.json
+      - run: python3 -m json.tool source.spdx.json
       - uses: actions/upload-artifact@v4
         with:
           name: dependency-inventory
-          path: dependency-inventory.json
+          path: |
+            dependency-inventory.json
+            source.spdx.json
           if-no-files-found: error
