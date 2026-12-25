@@ -98,3 +98,5 @@ pub mod fat_dir;
 pub mod net_rx;
 
 pub mod arp;
+
+pub mod icmp;
