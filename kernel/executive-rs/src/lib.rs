@@ -198,3 +198,5 @@ pub mod elf_auxv;
 pub mod pci_ecam;
 
 pub mod acpi_madt;
+
+pub mod virtq_layout;
