@@ -1,0 +1,1 @@
+pub fn descriptor(b:&[u8])->Option<[u32;5]>{let mut out=[0;5];for (i,v) in out.iter_mut().enumerate(){*v=u32::from_le_bytes(b.get(i*4..i*4+4)?.try_into().ok()?);}Some(out)} #[test]fn terminator(){assert_eq!(descriptor(&[0;20]),Some([0;5]));}
