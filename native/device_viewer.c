@@ -4,6 +4,24 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <wchar.h>
+static void property(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info,DWORD prop,const wchar_t *label) {
+    wchar_t value[4096]={0}, line[4300];
+    DWORD type=0, bytes=0;
+    size_t pos=0, count;
+    if(!SetupDiGetDeviceRegistryPropertyW(devices,info,prop,&type,(PBYTE)value,sizeof value,&bytes))return;
+    if((type!=REG_SZ && type!=REG_MULTI_SZ)||bytes>sizeof value||bytes%sizeof(wchar_t))return;
+    count=bytes/sizeof(wchar_t);
+    value[4095]=0;
+    while(pos<count && value[pos]) {
+        size_t end=pos;
+        while(end<count && value[end])++end;
+        if(end==count)break;
+        swprintf_s(line,4300,L"    %ls: %ls",label,value+pos);
+        if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
+        if(type==REG_SZ)break;
+        pos=end+1;
+    }
+}
 static void refresh(HWND h) {
     HWND list=GetDlgItem(h,101);
     HDEVINFO devices=SetupDiGetClassDevsW(NULL,NULL,NULL,DIGCF_ALLCLASSES|DIGCF_PRESENT);
@@ -41,6 +59,11 @@ static void refresh(HWND h) {
                 if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
             }
         }
+        property(list,devices,&info,SPDRP_HARDWAREID,L"Hardware ID");
+        property(list,devices,&info,SPDRP_COMPATIBLEIDS,L"Compatible ID");
+        property(list,devices,&info,SPDRP_SERVICE,L"Service");
+        property(list,devices,&info,SPDRP_DRIVER,L"Driver key");
+        property(list,devices,&info,SPDRP_MFG,L"Manufacturer");
     }
     if(i==16384)SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Enumeration limit reached");
     SendMessageW(list,LB_SETHORIZONTALEXTENT,2400,0);
