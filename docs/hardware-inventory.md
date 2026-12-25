@@ -1,0 +1,2 @@
+# Hardware inventory
+The integrated guest suite enumerates present PnP device instance IDs and descriptions, and logical volumes with filesystem flags where accessible. These probes are read-only and do not install drivers or access removable media contents. Enumeration is not proof of working drivers, throughput, or physical hardware support. Logs can contain device identifiers; review before sharing from physical machines.
