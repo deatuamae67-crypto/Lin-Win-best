@@ -29,6 +29,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(!CreateWindowW(L"BUTTON",L"Network interfaces",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,256,260,36,hwnd,(HMENU)(INT_PTR)106,NULL,NULL)) return -1;
         if(!CreateWindowW(L"BUTTON",L"Power manager",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,304,260,36,hwnd,(HMENU)(INT_PTR)107,NULL,NULL)) return -1;
         if(!CreateWindowW(L"BUTTON",L"Files",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,352,260,36,hwnd,(HMENU)(INT_PTR)108,NULL,NULL)) return -1;
+        if(!CreateWindowW(L"BUTTON",L"Desktop launcher",WS_CHILD|WS_VISIBLE|WS_TABSTOP,16,400,260,36,hwnd,(HMENU)(INT_PTR)109,NULL,NULL)) return -1;
         return 0;
     case WM_COMMAND:
         if(LOWORD(wp)==101) launch(hwnd,L"system-panel.exe");
@@ -39,6 +40,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(LOWORD(wp)==106) launch(hwnd,L"network-viewer.exe");
         if(LOWORD(wp)==107) launch(hwnd,L"power-manager.exe");
         if(LOWORD(wp)==108) launch(hwnd,L"file-browser.exe");
+        if(LOWORD(wp)==109) launch(hwnd,L"desktop-launcher.exe");
         return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     default: return DefWindowProcW(hwnd,msg,wp,lp);
@@ -50,7 +52,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR cmd,int show) {
     wc.lpfnWndProc=proc; wc.hInstance=inst; wc.lpszClassName=L"LinWinControlCenter";
     wc.hCursor=LoadCursorW(NULL,IDC_ARROW); wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);
     if(!RegisterClassW(&wc)) return 1;
-    hwnd=CreateWindowW(wc.lpszClassName,L"Lin-Win Control Center",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,320,480,NULL,NULL,inst,NULL);
+    hwnd=CreateWindowW(wc.lpszClassName,L"Lin-Win Control Center",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,320,530,NULL,NULL,inst,NULL);
     if(!hwnd) return 2;
     ShowWindow(hwnd,show);
     while((r=GetMessageW(&msg,NULL,0,0))>0){if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
