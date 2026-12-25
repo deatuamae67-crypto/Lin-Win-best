@@ -1,0 +1,23 @@
+name: Upstream update report
+on:
+  push:
+    branches: [foundation/dual-compatibility]
+    paths: ['tools/check_upstream_updates.py', '.github/workflows/upstream-update-report.yml', 'upstream/sources.lock.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tools/check_upstream_updates.py > upstream-update-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-update-report
+          path: upstream-update-report.json
+          if-no-files-found: error
