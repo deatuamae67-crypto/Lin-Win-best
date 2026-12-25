@@ -47,6 +47,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/control_center.c "/Fe:$dest/control-center.exe" user32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/storage_viewer.c "/Fe:$dest/storage-viewer.exe" user32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
@@ -97,6 +99,7 @@ jobs:
           test -s payload/system-panel.exe
           test -s payload/process-viewer.exe
           test -s payload/control-center.exe
+          test -s payload/storage-viewer.exe
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe
