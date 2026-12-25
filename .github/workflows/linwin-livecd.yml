@@ -1,7 +1,15 @@
 name: LinWin experimental LiveCD
 on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional immutable alpha/beta/rc tag; blank publishes nightly'
+        required: false
+        type: string
+  schedule:
+    - cron: '17 3 * * *'
   push:
-    branches: [foundation/dual-compatibility]
+    branches: [foundation/dual-compatibility, main]
     paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
 concurrency:
   group: linwin-livecd-${{ github.ref }}
@@ -219,3 +227,46 @@ jobs:
             uefi-serial.log
             uefi-metadata.txt
             uefi-image-sha256.txt
+
+  publish:
+    name: Publish experimental distribution
+    needs: [transcript-check, boot, uefi]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-amd64
+          path: amd64
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-i386
+          path: i386
+      - name: Publish validated experimental images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          mv amd64/livecd.iso dist/linwin-amd64.iso
+          mv i386/livecd.iso dist/linwin-i386.iso
+          (cd dist && sha256sum *.iso > SHA256SUMS)
+          notes="Experimental ReactOS-based images from $SOURCE_SHA. Kernel smoke tests passed; desktop, full hardware compatibility and Secure Boot are not certified."
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+            gh release create "$REQUESTED_TAG" dist/* --target "$SOURCE_SHA" --prerelease --title "LinWin $REQUESTED_TAG" --notes "$notes"
+          else
+            tag="nightly-$(date -u +%F)-${SOURCE_SHA:0:12}"
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" dist/* --target "$SOURCE_SHA" --prerelease --title "LinWin $tag" --notes "$notes"
+            fi
+            if gh release view nightly >/dev/null 2>&1; then
+              gh release delete nightly --cleanup-tag --yes
+            fi
+            gh release create nightly dist/* --target "$SOURCE_SHA" --prerelease --title "LinWin Nightly" --notes "$notes"
+          fi
