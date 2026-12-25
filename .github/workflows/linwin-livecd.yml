@@ -244,6 +244,20 @@ jobs:
         with:
           name: linwin-livecd-i386
           path: i386
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-serial-amd64
+          path: verified-amd64
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-serial-i386
+          path: verified-i386
+      - name: Verify published bytes match boot-tested images
+        run: |
+          set -euo pipefail
+          for arch in amd64 i386; do
+            (cd "$arch" && sha256sum --strict -c "../verified-$arch/image-sha256.txt")
+          done
       - name: Publish validated experimental images
         env:
           GH_TOKEN: ${{ github.token }}
