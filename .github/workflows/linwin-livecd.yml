@@ -37,6 +37,16 @@ jobs:
           }
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
+          $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
+          rustup toolchain install 1.85.0 --profile minimal --target $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +1.85.0 build --release --manifest-path crates/Cargo.toml --target $target -p exec-router -p hardware-profile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dest = "upstream/reactos/modules/livecd_extras/linwin"
+          foreach ($name in @('exec-router','hardware-profile')) {
+            Copy-Item "crates/target/$target/release/$name.exe" "$dest/$name.exe"
+          }
+      - run: |
           choco install -y ninja winflexbison3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -63,4 +73,27 @@ jobs:
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
           for n in behavior storage network graphics audio device system_info opengl d3d; do test -s "payload/$n.exe" || exit 1; done
           test -s payload/run-tests.cmd
+          test -s payload/exec-router.exe
+          test -s payload/hardware-profile.exe
           sha256sum livecd.iso
+  boot:
+    needs: inspect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, i386]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linwin-livecd-${{ matrix.arch }}
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
+      - run: |
+          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -nic none -display none -monitor none -serial file:serial.log -cdrom livecd.iso -boot d || test "$?" = 124
+          grep -F ReactOS serial.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linwin-livecd-serial-${{ matrix.arch }}
+          path: serial.log
