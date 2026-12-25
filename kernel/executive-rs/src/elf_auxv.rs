@@ -1,0 +1,1 @@
+pub fn write(entries:&[(u64,u64)],out:&mut[u64])->Option<usize>{let n=entries.len().checked_add(1)?.checked_mul(2)?;if out.len()<n||entries.iter().any(|e|e.0==0){return None}for (i,&(k,v)) in entries.iter().enumerate(){out[2*i]=k;out[2*i+1]=v;}out[n-2..n].fill(0);Some(n)} #[test]fn end(){let mut b=[9;4];assert_eq!(write(&[(6,4096)],&mut b),Some(4));assert_eq!(b,[6,4096,0,0]);}
