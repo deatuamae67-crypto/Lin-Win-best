@@ -10,6 +10,10 @@ jobs:
   guest:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        cpus: [1, 2]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
@@ -18,9 +22,9 @@ jobs:
           run-id: 51818965576
           github-token: ${{ github.token }}
       - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils
-      - run: python3 tools/nt_vm_diagnostics.py bootcdregtest.iso
+      - run: python3 tools/nt_vm_diagnostics.py bootcdregtest.iso ${{ matrix.cpus }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reactos-install-diagnostics
+          name: reactos-install-diagnostics-${{ matrix.cpus }}cpu
           path: diagnostics/
