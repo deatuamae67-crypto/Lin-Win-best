@@ -1,0 +1,1 @@
+pub fn find(b:&[u8],mut p:u8,id:u8)->Option<u8>{let mut seen=0u64;while p!=0{if p<64||p&3!=0{return None}let i=usize::from(p);let bit=1u64<<(p/4);if seen&bit!=0{return None}seen|=bit;if *b.get(i)?==id{return Some(p)}p=*b.get(i+1)?;}None} #[test]fn looped(){let mut b=[0;256];b[65]=64;assert_eq!(find(&b,64,1),None);}
