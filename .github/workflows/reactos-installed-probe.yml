@@ -1,26 +1,73 @@
 name: ReactOS installed guest probe
 on:
-  push:
-    branches: [foundation/dual-compatibility]
-    paths: ['tools/prepare_reactos_probe.py', '.github/workflows/reactos-installed-probe.yml', 'tests/windows/behavior_probe.c']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/reactos-installed-probe.yml'
+      - 'tools/prepare_reactos_probe.py'
+      - 'tools/stage_vm_disk.py'
+      - 'tools/install_vm.py'
+      - 'tools/installed_media.py'
+      - 'tools/desktop_disk.py'
+      - 'tests/windows/behavior_probe.c'
+      - 'tests/windows/installed_probe.c'
+      - 'tests/test_installed_setup.py'
 permissions:
   contents: read
+concurrency:
+  group: installed-probe-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  image:
-    runs-on: windows-2022
-    timeout-minutes: 180
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix
+          cc=x86_64-w64-mingw32-gcc-posix
+          "$cc" -O2 -Wall -Wextra -Werror -Dmain=linwin_behavior -c tests/windows/behavior_probe.c -o behavior.o
+          "$cc" -O2 -s -static -Wl,--nxcompat,--dynamicbase,--no-insert-timestamp behavior.o tests/windows/installed_probe.c -ladvapi32 -o linwin-probe.exe
+          python3 tools/pe_security_gate.py linwin-probe.exe
+          sha256sum linwin-probe.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installed-probe-pe
+          path: linwin-probe.exe
+          retention-days: 7
+          if-no-files-found: error
+  image:
+    needs: reference
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [positive, negative]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: installed-probe-pe
       - run: git submodule update --init --recursive upstream/reactos
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
-      - run: |
-          cl /nologo /W4 /O2 /MT tests/windows/behavior_probe.c /Fe:probe.exe /link advapi32.lib
+      - name: Stage the test PE and a fresh run identifier
+        run: |
+          $id = [guid]::NewGuid().ToString("N")
+          $options = @("--run-id", $id)
+          if ("${{ matrix.scenario }}" -eq "negative") { $options += "--negative" }
+          python tools/prepare_reactos_probe.py upstream/reactos linwin-probe.exe @options
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/prepare_reactos_probe.py upstream/reactos probe.exe
+          Set-Content -Path run.id -Value $id -Encoding ascii -NoNewline
       - run: |
           choco install -y ninja winflexbison3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -29,25 +76,51 @@ jobs:
       - run: cmake --build build --target bootcdregtest
       - uses: actions/upload-artifact@v4
         with:
-          name: reactos-installed-probe-iso
-          path: build/bootcdregtest.iso
+          name: regtest-${{ matrix.scenario }}
+          path: |
+            build/bootcdregtest.iso
+            run.id
           if-no-files-found: error
+          retention-days: 7
   guest:
     needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [positive, negative]
+        cpus: [1, 2]
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: reactos-installed-probe-iso
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils
-      - run: |
-          qemu-img create -f qcow2 guest.qcow2 8G
-          timeout 900 qemu-system-x86_64 -accel tcg -m 2048 -smp 2 -nic none -display none -monitor none -serial file:serial.log -drive file=guest.qcow2,format=qcow2 -cdrom bootcdregtest.iso -boot order=c,once=d || test "$?" = 124
-          grep -F LINWIN_NT_PROBE_PASSED serial.log
-          ! grep -F LINWIN_NT_PROBE_FAILED serial.log
+          name: installed-probe-pe
+          path: input
+      - uses: actions/download-artifact@v4
+        with:
+          name: regtest-${{ matrix.scenario }}
+          path: input
+      - name: Install on a fresh isolated drive and require matching FAT and UART results
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils seabios libarchive-tools mtools python3-pefile gcc-mingw-w64-x86-64-posix
+          test -s input/build/bootcdregtest.iso
+          opts=()
+          if [[ "${{ matrix.scenario }}" == negative ]]; then opts+=(--negative); fi
+          /usr/bin/python3 tools/install_vm.py input/build/bootcdregtest.iso input/linwin-probe.exe "$(cat input/run.id)" result --cpus ${{ matrix.cpus }} "${opts[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reactos-installed-probe-log
-          path: serial.log
+          name: installed-${{ matrix.scenario }}-${{ matrix.cpus }}cpu
+          path: |
+            result/install.json
+            result/*.log
+            result/*.stderr
+            result/screen.ppm
+            result/desktop/build.json
+          retention-days: 7
+          if-no-files-found: warn
