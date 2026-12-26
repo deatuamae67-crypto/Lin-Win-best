@@ -75,6 +75,17 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def channel_for_push(version):
+    """Only the first validated main build for a new prerelease can claim it."""
+    require(VERSION.fullmatch(version), "invalid version in RELEASE_VERSION")
+    if "-" not in version:
+        # Stable releases require a deliberate dispatch and the evidence gate.
+        return "nightly"
+    if git("ls-remote", "--refs", "--tags", "origin", "refs/tags/" + version):
+        return "nightly"
+    return "both"
+
+
 def plan(channel, version, sha, date):
     require(channel in ("nightly", "release", "both"), "unknown channel")
     require(re.fullmatch("[a-f0-9]{40}", sha), "invalid commit")
@@ -128,14 +139,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifacts", type=Path)
     parser.add_argument("sha")
-    parser.add_argument("channel", choices=["nightly", "release", "both"])
+    parser.add_argument("channel", choices=["nightly", "release", "both", "auto"])
     parser.add_argument("--version", default="")
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
-    version = "" if args.channel == "nightly" else args.version
-    plan(args.channel, version, args.sha, datetime.now(timezone.utc))
+    channel = channel_for_push(args.version) if args.channel == "auto" else args.channel
+    version = "" if channel == "nightly" else args.version
+    plan(channel, version, args.sha, datetime.now(timezone.utc))
     manifest = verify(args.artifacts, args.sha, version)
     print(json.dumps(manifest, indent=2))
+    if args.github_output:
+        # Keep the initial choice across the artifact upload and the atomic push.
+        with args.github_output.open("a", encoding="utf-8") as outputs:
+            outputs.write(f"channel={channel}\nversion={version}\n")
     if args.publish:
-        publish(manifest, args.channel, args.run_url)
+        publish(manifest, channel, args.run_url)

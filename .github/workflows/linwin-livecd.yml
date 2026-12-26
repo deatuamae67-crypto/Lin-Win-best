@@ -2,7 +2,7 @@ name: LinWin experimental LiveCD
 on:
   workflow_call:
   push:
-    branches: [foundation/dual-compatibility, main]
+    branches: [foundation/dual-compatibility]
     paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','tools/live_desktop.py','tools/smoke_live_desktop.py','tests/test_live_desktop.py','native/**','crates/**']
 concurrency:
   group: linwin-livecd-${{ github.workflow }}-${{ github.ref }}

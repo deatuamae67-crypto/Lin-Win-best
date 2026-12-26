@@ -14,8 +14,8 @@ on:
   schedule:
     - cron: '17 3 * * *'
   push:
-    branches: [feat/persistent-desktop]
-    paths: ['RELEASE_VERSION']
+    branches: [main]
+    paths: ['RELEASE_VERSION','.github/workflows/manage-version-tags.yml','tools/iso_tags.py','.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','tools/live_desktop.py','tools/smoke_live_desktop.py','tests/test_live_desktop.py','native/**','crates/**']
 permissions:
   contents: read
 concurrency:
@@ -24,17 +24,18 @@ concurrency:
 
 jobs:
   media:
-    if: github.repository == 'deatuamae67-crypto/Lin-Win-best' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/persistent-desktop')
+    if: github.repository == 'deatuamae67-crypto/Lin-Win-best' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/linwin-livecd.yml
   tag:
     needs: media
+    if: github.repository == 'deatuamae67-crypto/Lin-Win-best' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: write
       actions: read
     env:
-      CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel || 'both' }}
+      CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || github.event_name == 'push' && 'auto' || inputs.channel || 'both' }}
       REQUESTED: ${{ inputs.version }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -46,19 +47,14 @@ jobs:
           pattern: linwin-*
           path: snapshots
       - name: Require each image and all three desktop results from this run
+        id: verified
         shell: bash
         run: |
           set -euo pipefail
           version="$REQUESTED"
           if [[ -z "$version" ]]; then version="$(cat RELEASE_VERSION)"; fi
-          if [[ "$CHANNEL" == nightly ]]; then version=""; fi
-          if [[ "$GITHUB_REF" != refs/heads/main && "$CHANNEL" != nightly && "$version" != *-alpha.* ]]; then
-            echo "Only experimental alpha tags may originate on the integration branch" >&2
-            exit 1
-          fi
           mkdir pair
-          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$CHANNEL" --version "$version" --run-url "$RUN_URL" > pair/iso-report.json
-          echo "ISO_VERSION=$version" >> "$GITHUB_ENV"
+          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$CHANNEL" --version "$version" --run-url "$RUN_URL" --github-output "$GITHUB_OUTPUT" > pair/iso-report.json
           cp snapshots/linwin-livecd-i386/livecd.iso pair/linwin-x86.iso
           cp snapshots/linwin-livecd-amd64/livecd.iso pair/linwin-x64.iso
           (cd pair && sha256sum *.iso > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
@@ -72,11 +68,13 @@ jobs:
           if-no-files-found: error
       - name: Advance only the requested aliases and keep immutable ISO history
         env:
+          ISO_CHANNEL: ${{ steps.verified.outputs.channel }}
+          ISO_VERSION: ${{ steps.verified.outputs.version }}
           ARTIFACT_URL: ${{ steps.pair.outputs.artifact-url }}
         run: |
           set -euo pipefail
           test -n "$ARTIFACT_URL"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$CHANNEL" --version "$ISO_VERSION" --run-url "$ARTIFACT_URL" --publish
+          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$ISO_CHANNEL" --version "$ISO_VERSION" --run-url "$ARTIFACT_URL" --publish
           echo "Verified ISO pair at $ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
