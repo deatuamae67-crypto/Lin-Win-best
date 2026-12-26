@@ -3,13 +3,14 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static HWND slider,status,muteButton,maxButton;
 static HWAVEOUT device;
 static void refresh(void){
  DWORD v;wchar_t text[128];
  if(!device||waveOutGetVolume(device,&v)!=MMSYSERR_NOERROR){SetWindowTextW(status,L"Volume control unavailable");EnableWindow(slider,FALSE);if(muteButton)EnableWindow(muteButton,FALSE);if(maxButton)EnableWindow(maxButton,FALSE);return;}
  EnableWindow(slider,TRUE);if(muteButton)EnableWindow(muteButton,TRUE);if(maxButton)EnableWindow(maxButton,TRUE);
- _snwprintf_s(text,128,_TRUNCATE,L"Left: %u%%   Right: %u%%",(unsigned)(LOWORD(v)*100u/65535u),(unsigned)(HIWORD(v)*100u/65535u));SetWindowTextW(status,text);
+ lw_format(text,128,L"Left: %u%%   Right: %u%%",(unsigned)(LOWORD(v)*100u/65535u),(unsigned)(HIWORD(v)*100u/65535u));SetWindowTextW(status,text);
 }
 static void volume(HWND h,int percent){
  DWORD v;

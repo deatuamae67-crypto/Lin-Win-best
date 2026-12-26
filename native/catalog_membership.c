@@ -6,6 +6,7 @@
 #include <wintrust.h>
 #include <softpub.h>
 #include <stdio.h>
+#include "linwin_text.h"
 typedef BOOL (WINAPI *Acquire2)(HCATADMIN*,const GUID*,PCWSTR,void*,DWORD);
 typedef BOOL (WINAPI *Hash2)(HCATADMIN,HANDLE,DWORD*,BYTE*,DWORD);
 static int query(HANDLE file,Acquire2 acquire,Hash2 hash2,BOOL modern){
@@ -26,7 +27,7 @@ static int query(HANDLE file,Acquire2 acquire,Hash2 hash2,BOOL modern){
   WINTRUST_CATALOG_INFO member={0};
   WINTRUST_DATA trust={0};
   wchar_t tag[257]; DWORD i; LONG status;
-  for(i=0;i<len;i++)swprintf_s(tag+2*i,257-2*i,L"%02X",(unsigned)hash[i]);
+  for(i=0;i<len;i++)lw_format(tag+2*i,257-2*i,L"%02X",(unsigned)hash[i]);
   member.cbStruct=sizeof member;
   member.pcwszCatalogFilePath=info.wszCatalogFile;
   member.pcwszMemberTag=tag;

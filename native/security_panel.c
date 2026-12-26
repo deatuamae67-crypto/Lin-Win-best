@@ -2,11 +2,12 @@
 #define _UNICODE
 #include <windows.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static HWND output;
 static void refresh(void){
  HANDLE token=NULL;DWORD size=0;TOKEN_ELEVATION elevation;wchar_t user[257],line[512];DWORD len=257;BOOL admin=FALSE;SID_IDENTIFIER_AUTHORITY nt=SECURITY_NT_AUTHORITY;PSID sid=NULL;
  SendMessageW(output,LB_RESETCONTENT,0,0);
- if(GetUserNameW(user,&len)){_snwprintf_s(line,512,_TRUNCATE,L"Current user: %ls",user);SendMessageW(output,LB_ADDSTRING,0,(LPARAM)line);}
+ if(GetUserNameW(user,&len)){lw_format(line,512,L"Current user: %ls",user);SendMessageW(output,LB_ADDSTRING,0,(LPARAM)line);}
  if(OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)){
  if(GetTokenInformation(token,TokenElevation,&elevation,sizeof(elevation),&size))SendMessageW(output,LB_ADDSTRING,0,(LPARAM)(elevation.TokenIsElevated?L"Token elevated":L"Token not elevated"));
  else SendMessageW(output,LB_ADDSTRING,0,(LPARAM)L"Elevation status unavailable");
