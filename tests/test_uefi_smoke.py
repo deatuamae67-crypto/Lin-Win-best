@@ -35,12 +35,27 @@ class MonitorTests(unittest.TestCase):
                 self.play(f"print({line!r})")
 
     def test_missing_memory_and_unexpected_video(self):
-        for line, index, headless in [(b"Conventional pages: 0", 1, False),
+        for line, index, headless in [(b"Managed pages: 0", 1, False),
                                        (b"GOP: 1x1 stride=1", -1, True),
                                        (b"GOP: 1280x800 stride=1", -1, False),
                                        (b"GOP: 0x0 stride=0", -1, False)]:
             with self.assertRaises(RuntimeError):
                 smoke.check_line(line, smoke.DIALOG[index][1], headless)
+
+    def test_persistent_frame_round_trip(self):
+        replies = {"m": "Managed pages: 4097", "b": "Allocated frame: 1048576 free=4096",
+                   "f": "Released frame: 1048576 free=4097"}
+        smoke.check_frames(replies)
+        for key, bad in [("m", "Managed pages: 100"),
+                         ("b", "Allocated frame: 1048576 free=4097"),
+                         ("f", "Released frame: 1048576 free=4096"),
+                         ("f", "Released frame: 1052672 free=4097")]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_frames({**replies, key: bad})
+        for address in [0, 4096, 1048577]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_frames({**replies, "b": f"Allocated frame: {address} free=4096",
+                                    "f": f"Released frame: {address} free=4097"})
 
     def test_disk_must_be_new(self):
         with tempfile.TemporaryDirectory() as root:
