@@ -39,6 +39,22 @@ class IsoTagsTests(unittest.TestCase):
                 for k in tags.STAGES:
                     (p / (k+".png")).write_bytes(b"\x89PNG\r\n\x1a\n")
 
+    def test_new_and_existing_main_prereleases(self):
+        with patch.object(tags, "git", return_value="") as git:
+            self.assertEqual(tags.channel_for_push(self.version), "both")
+            git.assert_called_once_with("ls-remote", "--refs", "--tags", "origin",
+                                        "refs/tags/" + self.version)
+            git.return_value = self.sha + "\trefs/tags/" + self.version
+            self.assertEqual(tags.channel_for_push(self.version), "nightly")
+
+    def test_push_cannot_auto_release_stable_or_inject_outputs(self):
+        with patch.object(tags, "git") as git:
+            self.assertEqual(tags.channel_for_push("v1.0.0"), "nightly")
+            for version in ("", "nightly", "v0.3.0-beta.1\nchannel=both"):
+                with self.assertRaises(ValueError):
+                    tags.channel_for_push(version)
+            git.assert_not_called()
+
     def test_channels(self):
         report = tags.verify(self.root, self.sha, self.version)
         self.assertEqual(set(report["images"]), {"x64", "x86"})
