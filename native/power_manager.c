@@ -8,7 +8,7 @@ static void refresh(void){
  SYSTEM_POWER_STATUS s={0}; SYSTEM_POWER_CAPABILITIES caps={0}; wchar_t text[256];
  if(GetSystemPowerStatus(&s)){
  const wchar_t *ac=s.ACLineStatus==1?L"Connected":s.ACLineStatus==0?L"Disconnected":L"Unknown";
- if(s.BatteryLifePercent<=100) _snwprintf_s(text,256,_TRUNCATE,L"AC status: %u | Battery: %u%%",(unsigned)s.ACLineStatus,(unsigned)s.BatteryLifePercent);
+ if(s.BatteryLifePercent<=100) _snwprintf_s(text,256,_TRUNCATE,L"AC: %ls | Battery: %u%%",ac,(unsigned)s.BatteryLifePercent);
  else _snwprintf_s(text,256,_TRUNCATE,L"AC status: %u | Battery unavailable",(unsigned)s.ACLineStatus);
  SetWindowTextW(status,text);
  }else SetWindowTextW(status,L"Power information unavailable");
