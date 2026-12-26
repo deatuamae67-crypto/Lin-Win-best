@@ -1,5 +1,5 @@
 //! A supervisor-only high stack for the first four-level address space.
-//! Existing firmware mappings remain reachable through the copied root.
+//! The bootstrap path rebuilds the low identity map under the new root.
 use crate::{cr3_value, frames::Frames, paging::page_entry, pmm::PAGE_SIZE, Error};
 
 pub const STACK_PAGES: usize = 16;
@@ -22,7 +22,7 @@ pub struct StackLayout {
 }
 
 impl StackLayout {
-    /// The new root is a copy, never mutate the original page hierarchy.
+    /// Reserve the private root without mutating the original page hierarchy.
     /// Each stack has an unmapped page below and above it.
     pub fn reserve<const N: usize>(pool: &mut Frames<'_, N>, old_slot: u64) -> Result<Self, Error> {
         if old_slot != 0 {

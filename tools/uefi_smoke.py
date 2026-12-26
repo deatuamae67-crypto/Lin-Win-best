@@ -17,6 +17,7 @@ START = (
     rb"INFO memory map descriptors: [1-9][0-9]*",
     rb"INFO PMM metadata initialized",
     rb"INFO private CR3 and guarded NX stack active",
+    rb"INFO supervisor W\^X and CR0.WP active",
     rb"INFO GDT TSS and exception gates active",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",

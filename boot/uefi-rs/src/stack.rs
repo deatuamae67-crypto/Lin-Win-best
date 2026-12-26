@@ -1,5 +1,5 @@
 //! Single-CPU transition from the x64 UEFI identity map to a private PML4.
-//! Only the new stack subtree is private. Lower-level firmware tables stay live.
+//! Only a checked identity subtree and the guarded stacks survive the switch.
 use core::{arch::asm, ptr};
 use linwin_executive::{
     boot::{AcpiInfo, BootInfo},
@@ -23,7 +23,7 @@ fn stop(reason: &[u8]) -> ! {
     super::halt()
 }
 
-fn firmware_table(map: &[u8], stride: usize, root: u64) -> bool {
+pub(super) fn firmware_table(map: &[u8], stride: usize, root: u64) -> bool {
     if root == 0 || root >= (1 << 47) || stride < 40 || map.len() % stride != 0 {
         return false;
     }
@@ -66,6 +66,7 @@ pub unsafe fn enter<'a>(
     map: &[u8],
     acpi: Option<&'a AcpiInfo>,
     mut pool: Frames<'a, 256>,
+    text: linwin_executive::wx::Text,
 ) -> ! {
     let old: u64;
     let cr4: u64;
@@ -96,9 +97,17 @@ pub unsafe fn enter<'a>(
         for i in 0..FRAME_COUNT {
             ptr::write_bytes(layout.physical(i) as *mut u8, 0, 4096);
         }
-        let pml4 = new_root as *mut u64;
-        for i in 0..512 {
-            ptr::write_volatile(pml4.add(i), ptr::read_volatile(original.add(i)));
+        if super::protect::rebuild(
+            &mut pool,
+            map,
+            info.descriptor_bytes as usize,
+            root,
+            new_root,
+            text,
+        )
+        .is_err()
+        {
+            stop(b"ERROR cannot enforce identity W^X\n");
         }
         for depth in 0..TABLES - 1 {
             let parent = layout.physical(depth) as *mut u64;
@@ -122,7 +131,15 @@ pub unsafe fn enter<'a>(
     // The continuation never returns or unwinds through the old frame.
     unsafe {
         asm!(
+            // Flush global translations as well, even when firmware used PGE.
+            "mov rax, cr4",
+            "and rax, -129",
+            "mov cr4, rax",
             "mov cr3, r10",
+            "mov cr4, r9",
+            "mov rax, cr0",
+            "or rax, 65536",
+            "mov cr0, rax",
             "mov rsp, r11",
             "sub rsp, 32",
             "cld",
@@ -130,6 +147,7 @@ pub unsafe fn enter<'a>(
             "ud2",
             start = sym start,
             in("rcx") &mut context,
+            in("r9") cr4,
             in("r10") new_root,
             in("r11") TOP,
             options(noreturn)
@@ -140,24 +158,28 @@ pub unsafe fn enter<'a>(
 extern "efiapi" fn start(context: &mut Context<'_>) -> ! {
     let root: u64;
     let sp: u64;
+    let cr0: u64;
     let layout = &context.layout;
     let leaf = layout.physical(TABLES - 1) as *const u64;
     // SAFETY: the private leaf table remains allocated and identity mapped.
     // Confirm the actual CPU registers and the guard entries before continuing.
     let live = unsafe {
         asm!("mov {}, cr3", "mov {}, rsp", out(reg) root, out(reg) sp, options(nostack, preserves_flags));
-        layout.live(
-            root,
-            sp,
-            ptr::read_volatile(leaf),
-            ptr::read_volatile(leaf.add(STACK_PAGES + 1)),
-            ptr::read_volatile(leaf.add(1)),
-            ptr::read_volatile(leaf.add(STACK_PAGES)),
-        )
+        asm!("mov {}, cr0", out(reg) cr0, options(nostack, preserves_flags));
+        cr0 & (1 << 16) != 0
+            && layout.live(
+                root,
+                sp,
+                ptr::read_volatile(leaf),
+                ptr::read_volatile(leaf.add(STACK_PAGES + 1)),
+                ptr::read_volatile(leaf.add(1)),
+                ptr::read_volatile(leaf.add(STACK_PAGES)),
+            )
     };
     if !live {
         stop(b"ERROR stack transition mismatch\n");
     }
     super::serial(b"INFO private CR3 and guarded NX stack active\n");
+    super::serial(b"INFO supervisor W^X and CR0.WP active\n");
     super::monitor(context.info, context.acpi, &mut context.pool, root, sp)
 }
