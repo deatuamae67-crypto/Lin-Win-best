@@ -12,7 +12,8 @@ F6 toggles the launcher language. Ctrl+F searches Portuguese and English titles.
 |---|---|
 | New text document in Files | Ctrl+N, name, Enter |
 | New folder | Ctrl+Shift+N, name, Enter |
-| Select the address bar | Ctrl+L |
+| Select the address bar, including relative paths | Ctrl+L |
+| Back, forward or parent folder | Alt+Left, Alt+Right or Alt+Up |
 | Create or close a tab | Ctrl+T or Ctrl+W |
 | Refresh or rename a selection | F5 or F2 |
 | Switch windows from the launcher | F8 |
@@ -21,7 +22,9 @@ F6 toggles the launcher language. Ctrl+F searches Portuguese and English titles.
 | Copy, cut or paste a file in the list | Ctrl+C, Ctrl+X, Ctrl+V |
 | UTF-8 preview of the selected file | Ctrl+P |
 
-The F8 menu and the last three rows were added after the following image measurements. The two updated applications were cross-compiled for both architectures and checked against the guest exports. Their new shortcuts still require interactive validation.
+Files has a drive selector and up to eight tabs. Each tab keeps sixteen folder visits in memory. Enter applies the filter without regard to case. Escape in the filter clears it. Back, Forward and tab switches restore the last applied filter and selection. A new tab starts in the same folder with an independent history.
+
+On a disposable copy of the installed x64 desktop with the native programs from `01de544`, QEMU showed the filter and selection restored after Alt+Up and Alt+Left. Alt+Right, relative paths, the unavailable folder dialog, Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+W were exercised. A text file was created with Ctrl+N, saved in Notepad, copied into a new folder and read with Ctrl+P. The launcher F8 menu switched back to Files. This was a separate run from the ISO measurements below. A subsequent change restores the viewport after selecting the file. The Win32 list box regression test covers off-screen selections.
 
 ## Image-specific observations
 

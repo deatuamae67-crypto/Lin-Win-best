@@ -9,7 +9,7 @@
 #include <commctrl.h>
 #include <string.h>
 #include "linwin_text.h"
-#include "navigation.h"
+#include "list_view.h"
 enum { ID_BACK = 3, ID_FORWARD, ID_DRIVES };
 static HWND drives, status_line;
 static LWHistory tabs[LW_NAV_TABS];
@@ -240,11 +240,7 @@ static BOOL open_view(HWND h, int target, int step, const wchar_t *path, BOOL cl
         if (GetLastError() != ERROR_NO_MORE_FILES) incomplete = TRUE;
         FindClose(find);
     }
-    if (view->top > 0) SendMessageW(list, LB_SETTOPINDEX, view->top, 0);
-    if (view->selection[0]) {
-        LRESULT row = SendMessageW(list, LB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)view->selection);
-        if (row >= 0) SendMessageW(list, LB_SETCURSEL, row, 0);
-    }
+    lw_restore_view(list, view);
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(list, NULL, TRUE);
     show_location(h);
@@ -461,6 +457,9 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  SendMessageW(filterbox,EM_SETLIMITTEXT,MAX_PATH-1,0);
  SendMessageW(address,EM_SETLIMITTEXT,MAX_PATH-1,0);
  home(h);return 0;
+ case WM_SETFOCUS:
+ if(list)SetFocus(list);
+ return 0;
  case WM_GETMINMAXINFO:
  ((MINMAXINFO *)l)->ptMinTrackSize.x=681;
  ((MINMAXINFO *)l)->ptMinTrackSize.y=300;
