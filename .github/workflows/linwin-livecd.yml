@@ -1,5 +1,6 @@
 name: LinWin experimental LiveCD
 on:
+  workflow_call:
   push:
     branches: [foundation/dual-compatibility]
     paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
@@ -120,6 +121,7 @@ jobs:
           name: linwin-livecd-${{ matrix.arch }}
       - run: sudo apt-get update && sudo apt-get install -y xorriso
       - run: |
+          set -euo pipefail
           xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee boot-metadata.txt
           grep -E 'El Torito boot img.*BIOS.*[[:space:]]y[[:space:]]' boot-metadata.txt
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
