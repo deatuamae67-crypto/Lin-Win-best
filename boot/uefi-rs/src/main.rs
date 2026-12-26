@@ -201,6 +201,8 @@ unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInf
     const LOADER_DATA: u32 = 2;
     let mut map = core::ptr::null_mut::<u8>();
     let mut capacity = 0usize;
+    let mut bitmap = core::ptr::null_mut::<u8>();
+    let mut bitmap_len = 0usize;
     let mut stale = 0;
     for _ in 0..12 {
         let (mut bytes, mut key, mut stride, mut version) = (capacity, 0, 0, 0);
@@ -242,7 +244,32 @@ unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInf
             serial(b"ERROR invalid boot data\n");
             halt()
         }
-        // No firmware calls between obtaining the key and using it.
+        // SAFETY: the successful call populated bytes <= capacity, including
+        // padding zeroed at allocation. This borrow ends before changing the map.
+        let preview = unsafe { core::slice::from_raw_parts(map, bytes) };
+        let Ok(needed) = linwin_executive::frames::bitmap_bytes(preview, stride) else {
+            serial(b"ERROR unusable frame layout\n");
+            halt()
+        };
+        if needed > bitmap_len {
+            let mut larger = core::ptr::null_mut();
+            // SAFETY: AllocatePool returns private loader data. Re-read the map
+            // after every allocation or release, even if the buffer still fits.
+            if unsafe { ((*boot).allocate_pool)(LOADER_DATA, needed, &mut larger) } != 0
+                || larger.is_null()
+            {
+                break;
+            }
+            if !bitmap.is_null() && unsafe { ((*boot).free_pool)(bitmap) } != 0 {
+                break;
+            }
+            // SAFETY: initialize every byte before creating a Rust slice.
+            unsafe { core::ptr::write_bytes(larger, 0, needed) };
+            bitmap = larger;
+            bitmap_len = needed;
+            continue;
+        }
+        // No firmware calls after accepting the final key until exit.
         let status = unsafe { ((*boot).exit_boot_services)(image, key) };
         if status == ERROR | 2 && stale < 3 {
             stale += 1;
@@ -263,7 +290,10 @@ unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInf
         } else {
             None
         };
-        kernel_entry(&info, map, acpi.as_ref())
+        // SAFETY: the bitmap is a separate, nonempty LoaderData allocation.
+        // Firmware ownership ended. Pass the only mutable reference onward.
+        let bits = unsafe { core::slice::from_raw_parts_mut(bitmap, bitmap_len) };
+        kernel_entry(&info, map, acpi.as_ref(), bits)
     }
     serial(b"ERROR UEFI map or exit\n");
     halt()
@@ -315,9 +345,9 @@ fn paint(info: &BootInfo) {
     }
 }
 
-fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>) -> ! {
+fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut [u8]) -> ! {
     use linwin_executive::{
-        memfs::MemFs, pmm::Pmm, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message,
+        frames::Frames, memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message,
     };
     // Keep firmware mappings and stack; only conventional memory is considered.
     if acpi.is_some() {
@@ -326,34 +356,34 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>) -> ! {
     serial(b"INFO memory map descriptors: ");
     decimal(info.memory_map_bytes / info.descriptor_bytes as u64);
     serial(b"\n");
-    let mut pages = 0u64;
-    let mut candidate = None;
-    for d in map.chunks_exact(info.descriptor_bytes as usize) {
-        let kind = u32::from_le_bytes(d[0..4].try_into().unwrap());
-        let base = u64::from_le_bytes(d[8..16].try_into().unwrap());
-        let count = u64::from_le_bytes(d[24..32].try_into().unwrap());
-        if kind == 7
-            && base >= 4096
-            && base % 4096 == 0
-            && count > 0
-            && count
-                .checked_mul(4096)
-                .and_then(|n| base.checked_add(n))
-                .is_some()
-        {
-            pages = pages.saturating_add(count);
-            if candidate.is_none() {
-                candidate = Some((base, count));
-            }
-        }
+    // Only ConventionalMemory is eligible. LoaderCode/Data, BootServices,
+    // ACPI, MMIO and firmware page-table storage remain reserved. Explicitly
+    // fence off the low MiB, boot buffers, video and live CPU roots as well.
+    let cr3: u64;
+    let rsp: u64;
+    // SAFETY: this is x86_64 supervisor code. Read only the current registers.
+    unsafe {
+        core::arch::asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags));
+        core::arch::asm!("mov {}, rsp", out(reg) rsp, options(nomem, nostack, preserves_flags));
     }
-    if let Some((base, count)) = candidate {
-        if let Ok(mut p) = Pmm::<128>::new(base) {
-            if p.admit(0, count.min(128) as usize).is_ok() && p.alloc().is_ok() {
-                serial(b"INFO PMM metadata initialized\n");
-            }
-        }
-    }
+    let reserved = [
+        (0, 1024 * 1024),
+        (info.memory_map, info.memory_map_bytes),
+        (info.framebuffer, info.framebuffer_bytes),
+        (bits.as_ptr() as u64, bits.len() as u64),
+        (cr3 & 0x000f_ffff_ffff_f000, 4096),
+        (rsp.saturating_sub(65536), 65536 + 4096),
+        (kernel_entry as usize as u64, 1),
+        (acpi.map_or(0, |a| a.rsdp), if acpi.is_some() { 36 } else { 0 }),
+        (acpi.map_or(0, |a| a.xsdt), if acpi.is_some() { 36 } else { 0 }),
+    ];
+    let Ok(mut pool) = Frames::<256>::from_uefi(map, info.descriptor_bytes as usize, &reserved, bits) else {
+        serial(b"ERROR unsafe or exhausted physical memory map\n");
+        halt()
+    };
+    let mut held = [0u64; 16];
+    let mut depth = 0usize;
+    serial(b"INFO PMM metadata initialized\n");
     let mut fs = MemFs::<4, 256>::new();
     if let Ok(node) = fs.create(b"boot.log") {
         if fs.write(node, 0, b"Lin-Win executive online").is_ok() {
@@ -376,15 +406,47 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>) -> ! {
     {
         serial(b"INFO IPC initialized\n");
     }
-    if pages > 0 {
+    if pool.total() > 0 {
         paint(info);
     }
     serial(b"INFO executive monitor ready; press ? for commands\n");
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | a ACPI | v video | p PCI inventory | d disk probe | q halt\n"),
- 109=>{serial(b"Conventional pages: ");decimal(pages);serial(b"\n");},
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | a ACPI | v video | p PCI inventory | d disk probe | q halt\n"),
+ 109=>{serial(b"Managed pages: ");decimal(pool.total() as u64);serial(b"\n");},
+ 98 => {
+    if depth == held.len() {
+        serial(b"Hold limit reached\n");
+    } else if let Ok(frame) = pool.allocate() {
+        held[depth] = frame;
+        depth += 1;
+        serial(b"Allocated frame: ");
+        decimal(frame);
+        serial(b" free=");
+        decimal(pool.available() as u64);
+        serial(b"\n");
+    } else {
+        serial(b"No free frames\n");
+    }
+ },
+ 102 => {
+    if depth == 0 {
+        serial(b"No held frames\n");
+    } else {
+        let frame = held[depth - 1];
+        if pool.release(frame).is_err() {
+            serial(b"ERROR PMM release\n");
+            halt()
+        }
+        depth -= 1;
+        serial(b"Released frame: ");
+        decimal(frame);
+        serial(b" free=");
+        decimal(pool.available() as u64);
+        serial(b"\n");
+    }
+ },
  108=>{let mut buf=[0u8;256];if let Ok(node)=fs.lookup(linwin_executive::vfs::InodeId(1),b"boot.log"){if let Ok(n)=fs.read(node,0,&mut buf){serial(&buf[..n]);serial(b"\n");}}},
  115=>{if let Some(id)=scheduler.next(){serial(b"Selected thread: ");decimal(id);serial(b"\n");}},
  97=>if let Some(a)=acpi {serial(b"ACPI XSDT: ");decimal(a.xsdt);serial(b"\n");}else{serial(b"ACPI unavailable\n");},

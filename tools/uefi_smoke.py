@@ -23,10 +23,12 @@ START = (
 )
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
-    (b"m", rb"Conventional pages: [1-9][0-9]*"),
+    (b"m", rb"Managed pages: [1-9][0-9]*"),
     (b"l", rb"Lin-Win executive online"),
     (b"s", rb"Selected thread: 1"),
     (b"a", rb"ACPI XSDT: [1-9][0-9]*"),
+    (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
+    (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
 
@@ -71,6 +73,15 @@ def check_line(line, pattern, headless):
                 raise RuntimeError("Unexpected video device")
         elif not (0 < width <= stride and height > 0):
             raise RuntimeError("Invalid GOP mode")
+
+
+def check_frames(replies):
+    total = int(replies["m"].split()[-1])
+    addr, remaining = map(int, re.findall(r"[0-9]+", replies["b"]))
+    returned, restored = map(int, re.findall(r"[0-9]+", replies["f"]))
+    if (addr < 1024**2 or addr % 4096 or returned != addr or
+            remaining + 1 != total or restored != total):
+        raise RuntimeError("Physical frame accounting mismatch")
 
 
 def interact(vm, serial, headless, timeout=90):
@@ -118,6 +129,7 @@ def interact(vm, serial, headless, timeout=90):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        check_frames(replies)
         if pending or selector.select(0.2) or vm.poll() is not None:
             raise RuntimeError("Unexpected output or exit after final reply")
         return replies
