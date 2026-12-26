@@ -10,9 +10,11 @@ typedef struct {
     HWND button;
     HANDLE process;
     DWORD pid;
+    BOOL system;
 } App;
 
-#define TILE(exe, en, pt, color) {L##exe L".exe", L##en, L##pt, color, NULL, NULL, 0}
+#define TILE(exe, en, pt, color) {L##exe L".exe", L##en, L##pt, color, NULL, NULL, 0, FALSE}
+#define SYSTEM_TILE(exe, en, pt, color) {L##exe L".exe", L##en, L##pt, color, NULL, NULL, 0, TRUE}
 #define BLUE RGB(0,98,165)
 #define TEAL RGB(0,110,115)
 #define INDIGO RGB(70,69,154)
@@ -93,10 +95,17 @@ static void launch(HWND h, int index)
         EnumWindows(activate, (LPARAM)a->pid);
         return;
     }
-    n = GetModuleFileNameW(NULL, path, 32768);
-    if (!n || n >= 32768) goto fail;
-    tail = wcsrchr(path, L'\\');
-    if (!tail || lw_copy(tail + 1, 32768 - (size_t)(tail + 1 - path), a->exe)) goto fail;
+    if (a->system) {
+        n = GetSystemDirectoryW(path, 32768);
+        if (!n || n >= 32767) goto fail;
+        path[n++] = L'\\';
+        if (lw_copy(path + n, 32768 - n, a->exe)) goto fail;
+    } else {
+        n = GetModuleFileNameW(NULL, path, 32768);
+        if (!n || n >= 32768) goto fail;
+        tail = wcsrchr(path, L'\\');
+        if (!tail || lw_copy(tail + 1, 32768 - (size_t)(tail + 1 - path), a->exe)) goto fail;
+    }
     attributes = GetFileAttributesW(path);
     if (attributes == INVALID_FILE_ATTRIBUTES ||
         (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) goto fail;
@@ -130,7 +139,7 @@ static void layout(HWND h)
     if (!language) return;
     GetClientRect(h, &r);
     w = (r.right - 32) / 3;
-    b = (r.bottom - HEADER - FOOTER - 4) / 4;
+    b = (r.bottom - HEADER - FOOTER - 4) / ((COUNT + 2) / 3);
     GetWindowTextW(search, query, 80);
     MoveWindow(search, 195, 25, max(24, r.right - 285), 28, TRUE);
     MoveWindow(language, r.right - 76, 25, 55, 28, TRUE);
@@ -148,6 +157,32 @@ static void layout(HWND h)
         ShowWindow(a->button, show ? SW_SHOWNA : SW_HIDE);
     }
     InvalidateRect(h, NULL, TRUE);
+}
+
+static const wchar_t preferences[] = L"Software\\LinWin\\Desktop";
+
+static BOOL load_language(void)
+{
+    HKEY key;
+    DWORD type, value, bytes = sizeof(value);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, preferences, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
+        LONG status = RegQueryValueExW(key, L"Portuguese", NULL, &type, (BYTE *)&value, &bytes);
+        RegCloseKey(key);
+        if (status == ERROR_SUCCESS && type == REG_DWORD && bytes == sizeof(value) && value <= 1)
+            return (BOOL)value;
+    }
+    return PRIMARYLANGID(GetUserDefaultLangID()) == LANG_PORTUGUESE;
+}
+
+static void save_language(void)
+{
+    HKEY key;
+    DWORD value = (DWORD)pt;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, preferences, 0, NULL, 0, KEY_SET_VALUE,
+                        NULL, &key, NULL) == ERROR_SUCCESS) {
+        RegSetValueExW(key, L"Portuguese", 0, REG_DWORD, (const BYTE *)&value, sizeof(value));
+        RegCloseKey(key);
+    }
 }
 
 static void translate(HWND h)
@@ -223,6 +258,29 @@ static void icon(HDC dc, int i, int x, int y)
         case 9: {
             POINT shield[] = {{13,1},{24,5},{22,16},{13,24},{4,16},{2,5},{13,1}};
             Polyline(dc, shield, 7); MoveToEx(dc, 8,11,NULL); LineTo(dc, 12,15); LineTo(dc, 18,8);
+            break;
+        }
+        case 12: {
+            int k;
+            Rectangle(dc, 4,2,23,25);
+            for (k = 7; k < 23; k += 5) { MoveToEx(dc, 8,k,NULL); LineTo(dc, 19,k); }
+            break;
+        }
+        case 13: {
+            int k;
+            Rectangle(dc, 3,1,24,25);
+            Rectangle(dc, 7,5,20,11);
+            for (k = 0; k < 6; ++k) {
+                MoveToEx(dc, 7 + 5*(k%3), 15 + 5*(k/3), NULL);
+                LineTo(dc, 10 + 5*(k%3), 15 + 5*(k/3));
+            }
+            break;
+        }
+        case 14: {
+            POINT pencil[] = {{2,24},{4,17},{20,1},{25,6},{9,22},{2,24}};
+            Polyline(dc, pencil, 6);
+            MoveToEx(dc, 16,5,NULL); LineTo(dc, 21,10);
+            MoveToEx(dc, 4,17,NULL); LineTo(dc, 9,22);
             break;
         }
         case 11:
@@ -335,7 +393,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         start = button(h, START, BS_PUSHBUTTON);
         language = button(h, LANGUAGE, BS_PUSHBUTTON);
         if (!start || !language || !SetTimer(h, TIMER, 1000, NULL)) return -1;
-        pt = PRIMARYLANGID(GetUserDefaultLangID()) == LANG_PORTUGUESE;
+        pt = load_language();
         translate(h);
         refresh_tasks(h);
         return 0;
@@ -356,7 +414,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         i = LOWORD(w);
         if (i == SEARCH && HIWORD(w) == EN_CHANGE) layout(h);
         if (i == START) start_menu(h);
-        if (i == LANGUAGE) { pt = !pt; translate(h); }
+        if (i == LANGUAGE) { pt = !pt; save_language(); translate(h); }
         if (i >= APP && i < APP + COUNT && HIWORD(w) == BN_CLICKED) launch(h, i - APP);
         return 0;
     case WM_DESTROY:
@@ -397,7 +455,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR cmd, int show
     if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0))
         SetRect(&work, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     width = min(660, work.right - work.left);
-    height = min(455, work.bottom - work.top);
+    height = min(516, work.bottom - work.top);
     h = CreateWindowW(wc.lpszClassName, L"Lin-Win Desktop", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                       (work.left + work.right - width) / 2, (work.top + work.bottom - height) / 2,
                       width, height, NULL, NULL, instance, NULL);
@@ -406,6 +464,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR cmd, int show
     SetFocus(search);
     while ((r = GetMessageW(&m, NULL, 0, 0)) > 0) {
         if (m.message == WM_KEYDOWN) {
+            if (m.wParam == VK_F6) {
+                SendMessageW(h, WM_COMMAND, LANGUAGE, 0);
+                continue;
+            }
             if (m.wParam == 'F' && GetKeyState(VK_CONTROL) < 0) {
                 SetFocus(search);
                 SendMessageW(search, EM_SETSEL, 0, -1);

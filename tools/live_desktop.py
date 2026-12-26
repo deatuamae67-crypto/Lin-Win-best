@@ -21,7 +21,7 @@ BASES = {
 }
 TARGETS = {"x86": ("i686", 0x14c), "x64": ("x86_64", 0x8664)}
 GUI = {
-    "desktop-launcher": "gdi32", "file-browser": "shell32 comctl32",
+    "desktop-launcher": "gdi32 advapi32", "file-browser": "shell32 comctl32",
     "system-panel": "gdi32", "control-center": "", "storage-viewer": "",
     "process-viewer": "", "device-viewer": "setupapi cfgmgr32 advapi32",
     "service-viewer": "advapi32", "network-viewer": "iphlpapi ws2_32",
