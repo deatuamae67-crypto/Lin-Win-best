@@ -2,6 +2,7 @@ import hashlib
 import json
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 import tempfile
 import unittest
 
@@ -68,3 +69,18 @@ class IsoTagsTests(unittest.TestCase):
             path.write_text(json.dumps({**data, field: value}))
             with self.assertRaises(ValueError):
                 tags.verify(self.root, self.sha)
+
+    def test_existing_publication_is_idempotent(self):
+        report = tags.verify(self.root, self.sha, self.version)
+        binding = json.dumps({a: d["sha256"] for a, d in report["images"].items()}, sort_keys=True)
+        def existing(*args):
+            if args[0] == "ls-remote":
+                return self.sha+"\trefs/tags/release\n"+self.sha+"\trefs/tags/"+self.version
+            if args[0] == "for-each-ref":
+                return binding
+            if args[0] == "rev-parse":
+                return self.sha
+            raise AssertionError(args)
+        with patch.object(tags, "git", existing), patch("subprocess.run") as run:
+            tags.publish(report, "release", "https://example.invalid/run")
+            run.assert_not_called()

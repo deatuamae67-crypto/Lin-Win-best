@@ -109,7 +109,7 @@ def publish(report, channel, run_url):
                             "Lin-Win ISO artifacts\n" + binding + "\n" + run_url], check=True)
             refs.append(version_ref+":"+version_ref)
         old = remote.get(ref, "")
-        if old:
+        if old and old != sha:
             require(git("rev-parse", ref) == old, "tag changed during publication")
             git("merge-base", "--is-ancestor", ref+"^{commit}", sha)
         if old != sha:
