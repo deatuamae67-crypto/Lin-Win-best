@@ -4,7 +4,7 @@
 #include <wctype.h>
 
 /* Win32 device basenames still refer to devices with an extension. */
-static inline int lw_valid_name(const wchar_t *s)
+static __inline int lw_valid_name(const wchar_t *s)
 {
     size_t i, n, len = wcslen(s);
     wchar_t stem[8];

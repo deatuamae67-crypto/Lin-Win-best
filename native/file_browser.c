@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include "filename.h"
+#include "preview.h"
 #include <commctrl.h>
 #include <string.h>
 #include "linwin_text.h"
@@ -45,17 +46,34 @@ static void preview(HWND h,const wchar_t *path){
  lw_format(info,512,L"%ls\nSize: %llu bytes\nAttributes: 0x%08lX",path,((unsigned long long)d.nFileSizeHigh<<32)|d.nFileSizeLow,d.dwFileAttributes);
  MessageBoxW(h,info,L"File properties",MB_OK);
 }
-static void text_preview(HWND h,const wchar_t *path){
- char bytes[4096];wchar_t out[4097];DWORD n=0,i;HANDLE f;
- DWORD attr=GetFileAttributesW(path);
- if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))){error(h);return;}
- f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
- if(f==INVALID_HANDLE_VALUE){error(h);return;}
- if(!ReadFile(f,bytes,sizeof(bytes),&n,NULL)){CloseHandle(f);error(h);return;}CloseHandle(f);
- for(i=0;i<n;i++)if((unsigned char)bytes[i]<32&&bytes[i]!='\n'&&bytes[i]!='\r'&&bytes[i]!='\t'){MessageBoxW(h,L"Binary preview unsupported.",L"Preview",MB_OK);return;}
- {int len=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes,(int)n,out,4096);if(n&&!len){error(h);return;}out[len]=0;}
- MessageBoxW(h,out,L"UTF-8 preview (first 4096 bytes)",MB_OK);
+static void text_preview(HWND h,const wchar_t *path)
+{
+    unsigned char bytes[4099];
+    wchar_t out[4097];
+    size_t used, offset;
+    DWORD n=0, attr=GetFileAttributesW(path);
+    int chars;
+    HANDLE file;
+    if (attr==INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))) {
+        error(h);
+        return;
+    }
+    file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file==INVALID_HANDLE_VALUE) { error(h); return; }
+    if (!ReadFile(file,bytes,sizeof bytes,&n,NULL)) { CloseHandle(file); error(h); return; }
+    CloseHandle(file);
+    if (!lw_preview_length(bytes,n,4096,&used)) {
+        MessageBoxW(h,L"Expected UTF-8 text. Binary data or invalid encoding detected.",L"Preview",MB_OK);
+        return;
+    }
+    offset = used>=3 && !memcmp(bytes,"\xef\xbb\xbf",3) ? 3 : 0;
+    chars = used > offset ? MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,
+            (const char*)bytes+offset,(int)(used-offset),out,4096) : 0;
+    if (used > offset && !chars) { error(h); return; }
+    out[chars]=0;
+    MessageBoxW(h,out,used<n ? L"UTF-8 preview (truncated)" : L"UTF-8 preview",MB_OK);
 }
+
 static void recycle(HWND h,const wchar_t *path){
  wchar_t from[MAX_PATH+1]={0};SHFILEOPSTRUCTW op={0};
  if(MessageBoxW(h,L"Request moving this item to the Recycle Bin? Some volumes may not support recovery.",L"Lin-Win Files",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return;
@@ -155,6 +173,31 @@ static BOOL shortcut(HWND h, const MSG *m)
         edit_name(GetKeyState(VK_SHIFT)<0 ? 30 : 44);
         return TRUE;
     }
+    if (ctrl && m->wParam=='F') {
+        SetFocus(filterbox);
+        SendMessageW(filterbox,EM_SETSEL,0,-1);
+        return TRUE;
+    }
+    if (ctrl && m->wParam==VK_TAB && tabcount>1) {
+        int next=(active+(GetKeyState(VK_SHIFT)<0 ? tabcount-1 : 1))%tabcount;
+        TabCtrl_SetCurSel(tabbar,next);
+        active=next;
+        browse(h,tabs[active]);
+        return TRUE;
+    }
+    if (m->wParam==VK_ESCAPE && m->hwnd==filterbox) {
+        SetWindowTextW(filterbox,L"");
+        SetFocus(list);
+        action=38;
+    }
+    if (m->hwnd==list) {
+        if (ctrl && m->wParam=='C') action=32;
+        if (ctrl && m->wParam=='X') action=33;
+        if (ctrl && m->wParam=='V') action=34;
+        if (ctrl && m->wParam=='P') action=43;
+        if (!ctrl && m->wParam==VK_BACK) action=2;
+        if (!ctrl && m->wParam==VK_DELETE) action=35;
+    }
     if (ctrl && m->wParam=='T') action=39;
     if (ctrl && m->wParam=='W') action=42;
     if (m->wParam==VK_F5) action=46;
@@ -163,7 +206,14 @@ static BOOL shortcut(HWND h, const MSG *m)
         if (m->hwnd==address) action=1;
         if (m->hwnd==namebox) action=pending ? pending : 44;
         if (m->hwnd==filterbox) action=38;
-        if (m->hwnd==list) action=37;
+        if (m->hwnd==list) {
+            LRESULT index=SendMessageW(list,LB_GETCURSEL,0,0);
+            if (index>=0 && (SendMessageW(list,LB_GETITEMDATA,index,0)&FILE_ATTRIBUTE_DIRECTORY)) {
+                SendMessageW(h,WM_COMMAND,MAKEWPARAM(11,LBN_DBLCLK),(LPARAM)list);
+                return TRUE;
+            }
+            action=37;
+        }
     }
     if (!action) return FALSE;
     SendMessageW(h,WM_COMMAND,action,0);
@@ -213,6 +263,7 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(id==30||id==31){GetWindowTextW(namebox,name,MAX_PATH);if(!lw_valid_name(name)||!join(dst,current,name)){error(h);return 0;}if(id==30?!CreateDirectoryW(dst,NULL):(!sel||!MoveFileW(path,dst)))error(h);}
  if((id==32||id==33)&&sel){DWORD attr=GetFileAttributesW(path);if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))){error(h);return 0;}lw_copy(copied,MAX_PATH,path);cut=id==33;}
  if(id==34&&copied[0]){const wchar_t *base=wcsrchr(copied,L'\\');Transfer *t;HANDLE thread;if(!base||!join(dst,current,base+1)||GetFileAttributesW(dst)!=INVALID_FILE_ATTRIBUTES){error(h);return 0;}t=HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*t));if(!t){error(h);return 0;}t->window=h;t->move=cut;lw_copy(t->src,MAX_PATH,copied);lw_copy(t->dst,MAX_PATH,dst);InterlockedExchange(&cancel_transfer,0);busy=TRUE;thread=CreateThread(NULL,0,transfer_worker,t,0,NULL);if(!thread){busy=FALSE;HeapFree(GetProcessHeap(),0,t);error(h);}else CloseHandle(thread);return 0;}
+ if(id==32||id==33)return 0;
  if(id==35&&sel)recycle(h,path);
  if(id==36&&sel)preview(h,path);
  if(id==37&&sel&&MessageBoxW(h,L"Open the selected item with its registered application? Only open trusted files.",L"Lin-Win Files",MB_YESNO|MB_DEFBUTTON2)==IDYES){if((INT_PTR)ShellExecuteW(h,L"open",path,NULL,NULL,SW_SHOWNORMAL)<=32)error(h);}
