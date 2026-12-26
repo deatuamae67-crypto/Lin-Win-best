@@ -7,7 +7,7 @@ Experimental general-purpose operating system project combining an NT-compatible
 ## Current implementation
 
 - ReactOS-based x86 and x64 LiveCDs with a searchable desktop, 15 shortcuts and a Portuguese/English launcher.
-- A separate persistent x64 QEMU disk with a verified installation path and a Documents workflow.
+- A separate persistent x64 QEMU disk with a verified installation path, a Documents workflow and [backup, recovery and offline desktop updates](docs/desktop-recovery.md).
 - Two fixed Linux document operations in an offline x64 guest, mediated by the Rust guest protocol.
 - Native Windows API, hardware inventory, storage, network, graphics, audio and performance probes.
 - Rust executable format classification and backend planning.
