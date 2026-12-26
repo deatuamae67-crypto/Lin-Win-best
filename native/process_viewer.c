@@ -67,10 +67,22 @@ static void sample_process(Process *row, const PROCESSENTRY32W *entry, uint64_t 
     row->threads = entry->cntThreads;
     row->cpu = -1;
     row->kib = -1;
-    lw_copy(row->name, MAX_PATH, entry->szExeFile);
+    lw_copy(row->name, MAX_PATH, entry->szExeFile[0] ? entry->szExeFile :
+            (row->time.pid ? L"(name unavailable)" : L"Idle"));
     if (!row->time.pid) return;
     proc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, row->time.pid);
     if (!proc) return;
+    if (!entry->szExeFile[0]) {
+        wchar_t path[1024];
+        DWORD n = GetProcessImageFileNameW(proc, path, 1024);
+        if (n && n < 1024) {
+            const wchar_t *base;
+            path[n] = 0;
+            base = wcsrchr(path, L'\\');
+            if (lw_copy(row->name, MAX_PATH, base ? base+1 : path))
+                lw_copy(row->name, MAX_PATH, L"(long image name)");
+        }
+    }
     if (process_time(proc, &row->time) && last_total && total && previous_count) {
         const LWProcessTime *old = bsearch(&row->time, previous, previous_count,
                                           sizeof(previous[0]), compare_pid);
@@ -121,13 +133,15 @@ static void display(LWProcessTime keep, BOOL reset)
     SendMessageW(list, LB_RESETCONTENT, 0, 0);
     for (i = 0; i < shown; ++i) {
         Process *p = visible[i];
-        wchar_t line[480], cpu[16], ram[48];
+        wchar_t line[480], cpu[16], ram[48], threads[16];
         LRESULT index;
         cpu_text(cpu, p->cpu);
         if (p->kib < 0) lw_copy(ram, 48, L"--");
         else lw_format(ram, 48, L"%llu KiB", (unsigned long long)p->kib);
-        lw_format(line, 480, L"%ls\t%ls\t%lu\t%lu\t%ls", cpu, ram,
-                  (unsigned long)p->time.pid, p->threads, p->name);
+        if (p->threads) lw_format(threads, 16, L"%lu", p->threads);
+        else lw_copy(threads, 16, L"--");
+        lw_format(line, 480, L"%ls\t%ls\t%lu\t%ls\t%ls", cpu, ram,
+                  (unsigned long)p->time.pid, threads, p->name);
         index = SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)line);
         if (index < 0 || SendMessageW(list, LB_SETITEMDATA, index, (LPARAM)(p - rows)) == LB_ERR) {
             incomplete = TRUE;
@@ -179,6 +193,20 @@ static void refresh(void)
         } else incomplete = TRUE;
         CloseHandle(snap);
     } else incomplete = TRUE;
+    /* Some NT-compatible builds export Toolhelp but reject process snapshots.
+     * PSAPI supplies IDs. Missing measurements stay unknown, never zero-filled. */
+    if (!count) {
+        DWORD pids[MAX_ROWS], bytes = 0;
+        if (EnumProcesses(pids, sizeof pids, &bytes) && bytes && bytes <= sizeof pids &&
+            bytes % sizeof pids[0] == 0) {
+            incomplete = bytes == sizeof pids;
+            ZeroMemory(&entry, sizeof entry);
+            for (i = 0; i < (int)(bytes / sizeof pids[0]); ++i) {
+                entry.th32ProcessID = pids[i];
+                sample_process(&rows[count++], &entry, total);
+            }
+        }
+    }
     for (i = 0; i < count; ++i) previous[i] = rows[i].time;
     previous_count = count;
     qsort(previous, count, sizeof previous[0], compare_pid);
