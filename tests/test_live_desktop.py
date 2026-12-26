@@ -44,3 +44,11 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(detect("live", "Run ReactOS Live CD\nInstall ReactOS"))
         self.assertTrue(detect("launcher", "Files Settings Processes Network"))
         self.assertTrue(detect("files", "New folder Rename Paste Properties"))
+
+    def test_desktop_entries(self):
+        import re
+        source = (live.ROOT / "native/desktop_launcher.c").read_text(encoding="utf-8")
+        local = re.findall(r'^    TILE\("([^"]+)"', source, re.MULTILINE)
+        system = re.findall(r'^    SYSTEM_TILE\("([^"]+)"', source, re.MULTILINE)
+        self.assertCountEqual(local, set(live.GUI) - {"desktop-launcher"})
+        self.assertCountEqual(system, ["notepad", "calc", "mspaint"])

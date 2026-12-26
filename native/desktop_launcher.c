@@ -34,7 +34,10 @@ static App apps[] = {
     TILE("system-panel", "System", "Sistema", BLUE),
     TILE("security-panel", "Security", "Seguran\u00e7a", TEAL),
     TILE("service-viewer", "Services", "Servi\u00e7os", SLATE),
-    TILE("power-manager", "Power", "Energia", SLATE)
+    TILE("power-manager", "Power", "Energia", SLATE),
+    SYSTEM_TILE("notepad", "Notepad", "Bloco de notas", TEAL),
+    SYSTEM_TILE("calc", "Calculator", "Calculadora", BLUE),
+    SYSTEM_TILE("mspaint", "Paint", "Pintura", INDIGO)
 };
 enum { COUNT = sizeof apps / sizeof apps[0] };
 static HWND search, start, language;
