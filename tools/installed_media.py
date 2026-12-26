@@ -18,6 +18,39 @@ def read_member(archive, name):
     return subprocess.check_output(["bsdtar", "-xOf", archive, name], timeout=60)
 
 
+def section(data, title):
+    active = False
+    seen = False
+    result = []
+    for line in data.decode("latin-1").splitlines():
+        value = line.partition(";")[0].strip().casefold()
+        if value.startswith("["):
+            active = value == "[" + title + "]"
+            if active and seen:
+                raise ValueError(f"duplicate [{title}]")
+            seen |= active
+        elif active and value:
+            result.append(value)
+    return result
+
+
+def verify_setup(inf, unattended):
+    def mapping(title, key):
+        values = []
+        for line in section(inf, title):
+            name, sep, value = line.partition("=")
+            if sep and name.strip() == key:
+                values.append(value.strip())
+        return values
+
+    if mapping("directories", "7") != ["bin"] or any(
+            mapping("sourcefiles", name) != ["7"] for name in ("regtest.cmd", PROBE)):
+        raise ValueError("missing or ambiguous bin destination in reactos.inf")
+    command = r"%systemroot%\system32\cmd.exe /c %systemroot%\bin\regtest.cmd"
+    if section(unattended, "guirunonce") != [command]:
+        raise ValueError("unexpected installed startup command")
+
+
 def verify_media(image, reference, run_id, negative):
     cmd = script(run_id, negative)
     exe = reference.read_bytes()
@@ -25,14 +58,7 @@ def verify_media(image, reference, run_id, negative):
     header = struct.unpack_from("<I", exe, 60)[0]
     if exe[header + 4:header + 6] != b"\x64\x86":
         raise ValueError("expected an amd64 PE")
-    inf = read_member(image, "amd64/reactos.inf").replace(b"\r", b"")
-    if not re.search(rb"(?m)^7\s*=\s*bin$", inf) or any(
-            inf.splitlines().count(k) != 1 for k in (b"regtest.cmd=7", b"linwin-probe.exe=7")):
-        raise ValueError("required files missing from bin in reactos.inf")
-    unattended = read_member(image, "amd64/unattend.inf").splitlines()
-    if (b"[GuiRunOnce]" not in unattended or
-            br"%SystemRoot%\system32\cmd.exe /c %SystemRoot%\bin\regtest.cmd" not in unattended):
-        raise ValueError("invalid test startup")
+    verify_setup(read_member(image, "amd64/reactos.inf"), read_member(image, "amd64/unattend.inf"))
     with tempfile.TemporaryDirectory() as work:
         cab = Path(work) / "reactos.cab"
         with cab.open("wb") as stream:
@@ -103,6 +129,6 @@ def verify_events(run_id, start, disk, ports, negative=False):
     # The guest can enumerate the two emulated UARTs in either order.
     # Require exactly one complete channel. Never concatenate partial events.
     channels = [[line for line in p.splitlines() if b"LINWIN" in line] for p in ports]
-    if [lines for lines in channels if lines] != [expected]:
+    if len(channels) != 2 or [lines for lines in channels if lines] != [expected]:
         raise ValueError("serial transport mismatch")
     return channels.index(expected) + 1

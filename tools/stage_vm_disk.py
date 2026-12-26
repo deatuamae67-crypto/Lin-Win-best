@@ -50,7 +50,7 @@ def prepare(root, probe, run_id, negative=False):
         f.write("\n" + RULE + "\n")
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("probe", type=Path)
@@ -59,3 +59,7 @@ if __name__ == "__main__":
     args = p.parse_args()
     prepare(args.root, args.probe, args.run_id, args.negative)
     print(args.run_id)
+
+
+if __name__ == "__main__":
+    main()
