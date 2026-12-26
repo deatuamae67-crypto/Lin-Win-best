@@ -9,4 +9,9 @@ typedef struct linwin_boot_info {
  uint64_t framebuffer,framebuffer_bytes;
  uint32_t width,height,stride,pixel_format;
 } linwin_boot_info;
+/* Separate optional argument. A null pointer means no verified RSDP. */
+typedef struct linwin_acpi_info {
+ uint32_t version, size;
+ uint64_t rsdp, xsdt;
+} linwin_acpi_info;
 #endif
