@@ -2,9 +2,9 @@ name: Native runtime smoke tests
 on:
   push:
     branches: [foundation/dual-compatibility]
-    paths: ['native/**','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
+    paths: ['native/**','tests/navigation.c','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
   pull_request:
-    paths: ['native/**','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
+    paths: ['native/**','tests/navigation.c','crates/**','tests/windows/**','.github/workflows/native-runtime.yml']
 permissions:
   contents: read
 concurrency:
@@ -31,6 +31,16 @@ jobs:
           arch: ${{ matrix.arch }}
       - run: |
           New-Item -ItemType Directory -Force smoke | Out-Null
+          & cl /nologo /W4 /MT /GS tests/navigation.c /Fe:smoke/navigation.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./smoke/navigation.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS tests/windows/list_view.c /Fe:smoke/list-view.exe user32.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./smoke/list-view.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & cl /nologo /W4 /MT /GS native/file_browser.c /Fe:smoke/file-browser.exe user32.lib shell32.lib comctl32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/nt_limited_launch.c /Fe:smoke/nt-limited-launch.exe advapi32.lib /link /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS tests/windows/token_probe.c /Fe:smoke/token.exe advapi32.lib
