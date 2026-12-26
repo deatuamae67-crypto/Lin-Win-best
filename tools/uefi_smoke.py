@@ -1,0 +1,186 @@
+"""Build disposable FAT media and exercise the independent x64 monitor under OVMF."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import subprocess
+import tempfile
+import time
+
+START = (
+    rb"INFO Lin-Win: ExitBootServices complete",
+    rb"INFO ACPI 2 RSDP validated",
+    rb"INFO memory map descriptors: [1-9][0-9]*",
+    rb"INFO PMM metadata initialized",
+    rb"INFO RAM filesystem initialized",
+    rb"INFO scheduler selection initialized",
+    rb"INFO IPC initialized",
+    rb"INFO executive monitor ready; press \? for commands",
+)
+DIALOG = (
+    (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
+    (b"m", rb"Conventional pages: [1-9][0-9]*"),
+    (b"l", rb"Lin-Win executive online"),
+    (b"s", rb"Selected thread: 1"),
+    (b"a", rb"ACPI XSDT: [1-9][0-9]*"),
+    (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
+)
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def validate_efi(data):
+    offset = int.from_bytes(data[60:64], "little")
+    if (data[:2] != b"MZ" or not 64 <= offset <= len(data) - 96 or
+            data[offset:offset+6] != b"PE\0\0\x64\x86" or
+            data[offset+24:offset+26] != b"\x0b\x02" or
+            data[offset+92:offset+94] != b"\x0a\0"):
+        raise ValueError("Expected an AMD64 PE32+ EFI application")
+
+
+def make_disk(efi, disk):
+    validate_efi(efi.read_bytes())
+    # Exclusive create: never reformat an existing path, disk or symlink.
+    with disk.open("xb") as f:
+        f.truncate(32 * 1024**2)
+    subprocess.run(["mkfs.vfat", "-n", "LINWIN", disk], check=True)
+    subprocess.run(["mmd", "-i", disk, "::EFI", "::EFI/BOOT"], check=True)
+    target = "::EFI/BOOT/BOOTX64.EFI"
+    subprocess.run(["mcopy", "-i", disk, efi, target], check=True)
+    if subprocess.check_output(["mtype", "-i", disk, target]) != efi.read_bytes():
+        raise ValueError("EFI payload changed during FAT copy")
+
+
+def check_line(line, pattern, headless):
+    if b"PANIC" in line or b"ERROR" in line:
+        raise RuntimeError(f"Guest error: {line!r}")
+    match = re.fullmatch(pattern, line)
+    if not match:
+        raise RuntimeError(f"Expected {pattern!r}, received {line!r}")
+    if pattern == DIALOG[-1][1]:
+        width, height, stride = map(int, match.groups())
+        if headless:
+            if (width, height, stride) != (0, 0, 0):
+                raise RuntimeError("Unexpected video device")
+        elif not (0 < width <= stride and height > 0):
+            raise RuntimeError("Invalid GOP mode")
+
+
+def interact(vm, serial, headless, timeout=90):
+    # Read a fresh pipe, never a saved log. Do not send the next command
+    # until the previous command has produced its complete response.
+    pending = bytearray()
+    deadline = time.monotonic() + timeout
+    total = 0
+    with selectors.DefaultSelector() as selector:
+        selector.register(vm.stdout, selectors.EVENT_READ)
+
+        def read_line():
+            nonlocal total
+            while b"\n" not in pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise TimeoutError("Monitor timed out")
+                data = os.read(vm.stdout.fileno(), 4096)
+                if not data:
+                    raise EOFError("Guest stopped before completing the dialogue")
+                serial.write(data)
+                serial.flush()
+                total += len(data)
+                if total > 1024**2:
+                    raise RuntimeError("Serial log limit exceeded")
+                pending.extend(data)
+            n = pending.index(b"\n")
+            line = bytes(pending[:n]).rstrip(b"\r")
+            del pending[:n+1]
+            return line
+
+        while True:
+            line = read_line()
+            if b"PANIC" in line or b"ERROR" in line or line.startswith(b"INFO "):
+                check_line(line, START[0], headless)
+                break
+        for pattern in START[1:]:
+            check_line(read_line(), pattern, headless)
+        replies = {}
+        for command, pattern in DIALOG:
+            if pending or selector.select(0):
+                raise RuntimeError("Unsolicited monitor output")
+            vm.stdin.write(command)
+            vm.stdin.flush()
+            reply = read_line()
+            check_line(reply, pattern, headless)
+            replies[command.decode()] = reply.decode()
+        if pending or selector.select(0.2) or vm.poll() is not None:
+            raise RuntimeError("Unexpected output or exit after final reply")
+        return replies
+
+
+def boot(disk, code, seed, out, ram, headless):
+    out.mkdir()
+    with tempfile.TemporaryDirectory() as temp:
+        nvram = Path(temp) / "vars.fd"
+        shutil.copyfile(seed, nvram)
+        args = ["qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
+                "-m", str(ram), "-smp", "1", "-nodefaults", "-nic", "none",
+                "-no-reboot", "-display", "none", "-monitor", "none", "-serial", "stdio",
+                "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
+                "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
+                "-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
+        if not headless:
+            args += ["-device", "VGA"]
+        if os.environ.get("QEMU_BIOS_DIR"):
+            args += ["-L", os.environ["QEMU_BIOS_DIR"]]
+        with (out / "qemu.stderr").open("xb") as err, (out / "serial.log").open("xb") as log:
+            with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=err, bufsize=0) as vm:
+                try:
+                    replies = interact(vm, log, headless)
+                finally:
+                    if vm.poll() is None:
+                        vm.terminate()
+                        try:
+                            vm.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            vm.kill()
+                            vm.wait()
+    return {"ram_mib": ram, "video": not headless, "responses": replies,
+            "serial_sha256": digest(out / "serial.log")}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("efi", type=Path)
+    parser.add_argument("out", type=Path, help="New directory for all results")
+    parser.add_argument("--code", type=Path, default="/usr/share/OVMF/OVMF_CODE_4M.fd")
+    parser.add_argument("--vars", type=Path, default="/usr/share/OVMF/OVMF_VARS_4M.fd")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True)
+    disk = args.out / "linwin-x64.img"
+    make_disk(args.efi, disk)
+    report = {"passed": False, "efi_sha256": digest(args.efi), "image_sha256": digest(disk),
+              "code_sha256": digest(args.code), "vars_sha256": digest(args.vars),
+              "qemu": subprocess.check_output(["qemu-system-x86_64", "-version"],
+                                               text=True).splitlines()[0],
+              "machine": "q35/tcg", "vcpus": 1, "boots": []}
+    try:
+        for i, (ram, headless) in enumerate([(256, False), (512, True), (1024, False)], 1):
+            evidence = boot(disk, args.code, args.vars, args.out / f"boot-{i}", ram, headless)
+            report["boots"].append(evidence)
+            print(evidence, flush=True)
+        if digest(disk) != report["image_sha256"]:
+            raise RuntimeError("Boot image changed")
+        report["passed"] = True
+    finally:
+        (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

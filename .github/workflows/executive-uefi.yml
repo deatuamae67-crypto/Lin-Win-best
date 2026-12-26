@@ -1,0 +1,63 @@
+name: Executive x64 UEFI
+on:
+  pull_request:
+    paths:
+      - 'boot/uefi-rs/**'
+      - 'kernel/**'
+      - 'tools/uefi_smoke.py'
+      - 'tests/test_uefi_smoke.py'
+      - 'tests/boot_abi.c'
+      - '.github/workflows/executive-uefi.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: executive-uefi-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      LINWIN_CLANGXX: clang++-18
+      RUSTUP_TOOLCHAIN: 1.85.1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install and record host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 qemu-system-x86 ovmf mtools dosfstools
+          rustup toolchain install 1.85.1 --profile minimal --target x86_64-unknown-uefi
+          mkdir results
+          dpkg-query -W clang-18 qemu-system-x86 ovmf mtools dosfstools > results/tools.txt
+          rustc --version --verbose >> results/tools.txt
+          git rev-parse HEAD > results/commit.txt
+      - name: Check C ABI, Rust executive and negative controls
+        run: |
+          set -eo pipefail
+          clang-18 -std=c11 -Wall -Werror -c tests/boot_abi.c -o /tmp/boot_abi.o
+          python3 -m unittest discover -s tests -p test_uefi_smoke.py
+          for profile in dev release; do
+            cargo test --offline --manifest-path kernel/executive-rs/Cargo.toml --profile "$profile" | tee "results/$profile.log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed' "results/$profile.log"
+          done
+      - name: Build twice in clean directories
+        run: |
+          set -eu
+          for dir in first second; do
+            cargo build --offline --manifest-path boot/uefi-rs/Cargo.toml --target-dir "$dir" --target x86_64-unknown-uefi --release
+          done
+          sha256sum {first,second}/x86_64-unknown-uefi/release/linwin-uefi.efi > results/efi.sha256
+          cmp {first,second}/x86_64-unknown-uefi/release/linwin-uefi.efi
+          cp first/x86_64-unknown-uefi/release/linwin-uefi.efi results/BOOTX64.EFI
+      - name: Boot the independent monitor with and without VGA
+        run: python3 tools/uefi_smoke.py results/BOOTX64.EFI results/ovmf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: executive-uefi-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 7
