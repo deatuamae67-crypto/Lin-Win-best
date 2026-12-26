@@ -3,7 +3,7 @@
 #include <windows.h>
 #include "linwin_text.h"
 
-enum { APP = 100, START = 200, SEARCH, LANGUAGE, TIMER, HEADER = 78, FOOTER = 45 };
+enum { APP = 100, START = 200, SEARCH, LANGUAGE, TASKS, TIMER, HEADER = 78, FOOTER = 45 };
 typedef struct {
     const wchar_t *exe, *en, *pt;
     COLORREF color;
@@ -40,7 +40,7 @@ static App apps[] = {
     SYSTEM_TILE("mspaint", "Paint", "Pintura", INDIGO)
 };
 enum { COUNT = sizeof apps / sizeof apps[0] };
-static HWND search, start, language;
+static HWND search, start, language, tasks;
 static HFONT heading, normal;
 static BOOL pt;
 static int first;
@@ -139,7 +139,7 @@ static void layout(HWND h)
     RECT r;
     int w, b, i, shown = 0;
     wchar_t query[80];
-    if (!language) return;
+    if (!language || !tasks) return;
     GetClientRect(h, &r);
     w = (r.right - 32) / 3;
     b = (r.bottom - HEADER - FOOTER - 4) / ((COUNT + 2) / 3);
@@ -147,6 +147,7 @@ static void layout(HWND h)
     MoveWindow(search, 195, 25, max(24, r.right - 285), 28, TRUE);
     MoveWindow(language, r.right - 76, 25, 55, 28, TRUE);
     MoveWindow(start, 18, r.bottom - 36, 98, 28, TRUE);
+    MoveWindow(tasks, 124, r.bottom - 36, 112, 28, TRUE);
     first = -1;
     for (i = 0; i < COUNT; i++) {
         App *a = &apps[i];
@@ -193,6 +194,7 @@ static void translate(HWND h)
     int i;
     SetWindowTextW(start, pt ? L"&Iniciar" : L"&Start");
     SetWindowTextW(language, pt ? L"EN" : L"PT");
+    SetWindowTextW(tasks, pt ? L"&Janelas   F8" : L"&Windows   F8");
     for (i = 0; i < COUNT; ++i) SetWindowTextW(apps[i].button, label(i));
     layout(h);
     RedrawWindow(h, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -344,10 +346,11 @@ static void paint(HWND h)
     for (i = 0; i < COUNT; i++) if (apps[i].process) active++;
     lw_format(status, 80, pt ? L"Em execu\u00e7\u00e3o   %d" : L"Running   %d", active);
     r = client;
-    r.left += 134;
+    r.left += 250;
+    r.right -= 173;
     r.top = r.bottom - FOOTER;
-    DrawTextW(dc, status, -1, &r, DT_VCENTER | DT_SINGLELINE);
-    r.right -= 19;
+    DrawTextW(dc, status, -1, &r, DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    r.right = client.right - 19;
     SetTextColor(dc, WHITE);
     DrawTextW(dc, clockText, -1, &r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     if (saved) RestoreDC(dc, saved);
@@ -368,6 +371,70 @@ static void start_menu(HWND h)
                         r.left, r.top, 0, h, NULL);
     DestroyMenu(menu);
     if (id >= APP && id < APP + COUNT) launch(h, id - APP);
+}
+
+/* Enumerate on demand. Titles stay in memory only until this menu closes. */
+enum { MAX_SWITCH_WINDOWS = 96 };
+typedef struct {
+    HMENU menu;
+    HWND windows[MAX_SWITCH_WINDOWS];
+    DWORD owners[MAX_SWITCH_WINDOWS];
+    UINT count;
+} WindowList;
+
+static BOOL CALLBACK add_window(HWND w, LPARAM context)
+{
+    WindowList *items = (WindowList *)context;
+    wchar_t title[128], escaped[256];
+    DWORD pid = 0;
+    int i, j = 0;
+    LONG_PTR style;
+    if (items->count >= MAX_SWITCH_WINDOWS) return FALSE;
+    if (!IsWindowVisible(w) || w == GetShellWindow() || w == GetDesktopWindow()) return TRUE;
+    if (!GetWindowThreadProcessId(w, &pid) || pid == GetCurrentProcessId()) return TRUE;
+    style = GetWindowLongPtrW(w, GWL_EXSTYLE);
+    if (!(style & WS_EX_APPWINDOW) && (GetWindow(w, GW_OWNER) || (style & WS_EX_TOOLWINDOW)))
+        return TRUE;
+    if (!GetWindowTextW(w, title, 128)) return TRUE;
+    for (i = 0; title[i]; ++i) {
+        if (title[i] == L'&') escaped[j++] = L'&';
+        escaped[j++] = title[i] < 32 ? L' ' : title[i];
+    }
+    escaped[j] = 0;
+    if (AppendMenuW(items->menu, MF_STRING, items->count + 1, escaped)) {
+        items->windows[items->count] = w;
+        items->owners[items->count++] = pid;
+    }
+    return TRUE;
+}
+
+static void switch_window(HWND h)
+{
+    WindowList items = {0};
+    RECT r;
+    UINT id;
+    DWORD pid = 0;
+    HWND target, popup;
+    items.menu = CreatePopupMenu();
+    if (!items.menu) return;
+    EnumWindows(add_window, (LPARAM)&items);
+    if (!items.count)
+        AppendMenuW(items.menu, MF_DISABLED | MF_GRAYED, 0,
+                    pt ? L"Sem outras janelas" : L"No other windows");
+    if (items.count == MAX_SWITCH_WINDOWS)
+        AppendMenuW(items.menu, MF_DISABLED | MF_GRAYED, 0,
+                    pt ? L"Limite de 96 janelas" : L"Showing first 96 windows");
+    GetWindowRect(tasks, &r);
+    id = TrackPopupMenu(items.menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN,
+                        r.left, r.top, 0, h, NULL);
+    DestroyMenu(items.menu);
+    if (!id || id > items.count) return;
+    target = items.windows[id - 1];
+    if (!GetWindowThreadProcessId(target, &pid) ||
+        pid != items.owners[id - 1] || !IsWindowVisible(target)) return;
+    if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
+    popup = GetLastActivePopup(target);
+    SetForegroundWindow(popup && IsWindowVisible(popup) ? popup : target);
 }
 
 static HWND button(HWND h, int id, DWORD style)
@@ -395,7 +462,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         start = button(h, START, BS_PUSHBUTTON);
         language = button(h, LANGUAGE, BS_PUSHBUTTON);
-        if (!start || !language || !SetTimer(h, TIMER, 1000, NULL)) return -1;
+        tasks = button(h, TASKS, BS_PUSHBUTTON);
+        if (!start || !language || !tasks || !SetTimer(h, TIMER, 1000, NULL)) return -1;
         pt = load_language();
         translate(h);
         refresh_tasks(h);
@@ -417,6 +485,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         i = LOWORD(w);
         if (i == SEARCH && HIWORD(w) == EN_CHANGE) layout(h);
         if (i == START) start_menu(h);
+        if (i == TASKS) switch_window(h);
         if (i == LANGUAGE) { pt = !pt; save_language(); translate(h); }
         if (i >= APP && i < APP + COUNT && HIWORD(w) == BN_CLICKED) launch(h, i - APP);
         return 0;
@@ -467,6 +536,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR cmd, int show
     SetFocus(search);
     while ((r = GetMessageW(&m, NULL, 0, 0)) > 0) {
         if (m.message == WM_KEYDOWN) {
+            if (m.wParam == VK_F8) {
+                switch_window(h);
+                continue;
+            }
             if (m.wParam == VK_F6) {
                 SendMessageW(h, WM_COMMAND, LANGUAGE, 0);
                 continue;
