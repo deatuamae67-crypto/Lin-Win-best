@@ -2,6 +2,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static void launch(HWND hwnd, const wchar_t *name) {
     wchar_t path[32768], *end;
     DWORD n=GetModuleFileNameW(NULL,path,32768);
@@ -9,7 +10,7 @@ static void launch(HWND hwnd, const wchar_t *name) {
     PROCESS_INFORMATION pi={0};
     if (!n || n>=32768) goto fail;
     end=wcsrchr(path,L'\\');
-    if (!end || wcscpy_s(end+1,32768-(size_t)(end+1-path),name)) goto fail;
+    if (!end || lw_copy(end+1,32768-(size_t)(end+1-path),name)) goto fail;
     si.cb=sizeof si;
     if (!CreateProcessW(path,NULL,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)) goto fail;
     CloseHandle(pi.hThread);

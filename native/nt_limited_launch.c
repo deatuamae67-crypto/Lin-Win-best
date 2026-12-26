@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <wchar.h>
+#include "linwin_text.h"
 int wmain(int argc,wchar_t **argv){
  HANDLE job=NULL, token=NULL, restricted=NULL;
  STARTUPINFOW si={0};
@@ -16,7 +17,7 @@ int wmain(int argc,wchar_t **argv){
  }
  attributes=GetFileAttributesW(argv[1]);
  if(attributes==INVALID_FILE_ATTRIBUTES || (attributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))return 2;
- if(swprintf_s(cmd,32768,L"\"%ls\"",argv[1])<0)return 2;
+ if(lw_format(cmd,32768,L"\"%ls\"",argv[1])<0)return 2;
  job=CreateJobObjectW(NULL,NULL);
  if(!job)goto done;
  lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_ACTIVE_PROCESS|JOB_OBJECT_LIMIT_PROCESS_MEMORY|JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;

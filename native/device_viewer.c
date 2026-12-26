@@ -4,6 +4,7 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static void property(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info,DWORD prop,const wchar_t *label) {
     wchar_t value[4096]={0}, line[4300];
     DWORD type=0, bytes=0;
@@ -16,7 +17,7 @@ static void property(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info,DWORD prop
         size_t end=pos;
         while(end<count && value[end])++end;
         if(end==count)break;
-        swprintf_s(line,4300,L"    %ls: %ls",label,value+pos);
+        lw_format(line,4300,L"    %ls: %ls",label,value+pos);
         if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
         if(type==REG_SZ)break;
         pos=end+1;
@@ -33,7 +34,7 @@ static void driver_metadata(HWND list,HDEVINFO devices,SP_DEVINFO_DATA *info) {
         if(RegQueryValueExW(key,keys[i],NULL,&type,(LPBYTE)value,&bytes)!=ERROR_SUCCESS ||
            type!=REG_SZ || bytes>sizeof value || bytes%sizeof(wchar_t))continue;
         value[511]=0;
-        swprintf_s(line,600,L"    %ls: %ls",keys[i],value);
+        lw_format(line,600,L"    %ls: %ls",keys[i],value);
         if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
     }
     RegCloseKey(key);
@@ -57,7 +58,7 @@ static void refresh(HWND h) {
         }
         if(!SetupDiGetDeviceRegistryPropertyW(devices,&info,SPDRP_FRIENDLYNAME,&type,(PBYTE)name,sizeof name,NULL) || type!=REG_SZ) {
             if(!SetupDiGetDeviceRegistryPropertyW(devices,&info,SPDRP_DEVICEDESC,&type,(PBYTE)name,sizeof name,NULL) || type!=REG_SZ)
-                wcscpy_s(name,512,L"Unnamed device");
+                lw_copy(name,512,L"Unnamed device");
         }
         name[511]=0;
         {
@@ -65,13 +66,13 @@ static void refresh(HWND h) {
             wchar_t line[1024], instance[512]={0};
             CONFIGRET result=CM_Get_DevNode_Status(&status,&problem,info.DevInst,0);
             if(result==CR_SUCCESS)
-                swprintf_s(line,1024,L"%ls | status=0x%08lX | problem=%lu",name,status,problem);
+                lw_format(line,1024,L"%ls | status=0x%08lX | problem=%lu",name,status,problem);
             else
-                swprintf_s(line,1024,L"%ls | status unavailable (CR=%lu)",name,(unsigned long)result);
+                lw_format(line,1024,L"%ls | status unavailable (CR=%lu)",name,(unsigned long)result);
             if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
             if(SetupDiGetDeviceInstanceIdW(devices,&info,instance,512,NULL)) {
                 instance[511]=0;
-                swprintf_s(line,1024,L"    Instance: %ls",instance);
+                lw_format(line,1024,L"    Instance: %ls",instance);
                 if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0)break;
             }
         }

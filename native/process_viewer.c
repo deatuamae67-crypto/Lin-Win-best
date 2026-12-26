@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static void refresh(HWND hwnd) {
     HWND list=GetDlgItem(hwnd,101);
     HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
@@ -16,7 +17,7 @@ static void refresh(HWND hwnd) {
     entry.dwSize=sizeof entry;
     if(Process32FirstW(snap,&entry)) {
         do {
-            swprintf_s(line,512,L"%lu  |  %ls  |  threads: %lu",entry.th32ProcessID,entry.szExeFile,entry.cntThreads);
+            lw_format(line,512,L"%lu  |  %ls  |  threads: %lu",entry.th32ProcessID,entry.szExeFile,entry.cntThreads);
             if(SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line)<0) break;
         } while(Process32NextW(snap,&entry));
     } else SendMessageW(list,LB_ADDSTRING,0,(LPARAM)L"Process enumeration unavailable");

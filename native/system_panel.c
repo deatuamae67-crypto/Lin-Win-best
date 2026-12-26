@@ -2,6 +2,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <wchar.h>
+#include "linwin_text.h"
 
 static void refresh(HWND hwnd) {
     MEMORYSTATUSEX mem = {0};
@@ -14,12 +15,12 @@ static void refresh(HWND hwnd) {
         SetWindowTextW(GetDlgItem(hwnd, 101), L"Memory information unavailable");
         return;
     }
-    swprintf_s(text, 512, L"Logical processors: %lu\r\nMemory: %llu MiB total / %llu MiB available\r\nMemory load: %lu%%",
+    lw_format(text, 512, L"Logical processors: %lu\r\nMemory: %llu MiB total / %llu MiB available\r\nMemory load: %lu%%",
         cpu.dwNumberOfProcessors, (unsigned long long)(mem.ullTotalPhys >> 20),
         (unsigned long long)(mem.ullAvailPhys >> 20), mem.dwMemoryLoad);
     if (GetSystemPowerStatus(&power)) {
         size_t n = wcslen(text);
-        swprintf_s(text+n, 512-n, L"\r\nAC status: %u (255 = unknown)\r\nBattery: %u (255 = unknown)", (unsigned)power.ACLineStatus, (unsigned)power.BatteryLifePercent);
+        lw_format(text+n, 512-n, L"\r\nAC status: %u (255 = unknown)\r\nBattery: %u (255 = unknown)", (unsigned)power.ACLineStatus, (unsigned)power.BatteryLifePercent);
     }
     SetWindowTextW(GetDlgItem(hwnd,101),text);
 }

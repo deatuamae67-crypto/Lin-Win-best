@@ -2,6 +2,7 @@
 #define _UNICODE
 #include <windows.h>
 #include <wchar.h>
+#include "linwin_text.h"
 static void refresh(HWND hwnd) {
     HWND list=GetDlgItem(hwnd,101);
     DWORD mask=GetLogicalDrives();
@@ -16,8 +17,8 @@ static void refresh(HWND hwnd) {
         root[0]=(wchar_t)(L'A'+i);
         type=GetDriveTypeW(root);
         if(type==DRIVE_FIXED && GetDiskFreeSpaceExW(root,&available,&total,&freebytes))
-            swprintf_s(line,256,L"%ls  total %llu MiB | available %llu MiB",root,(unsigned long long)(total.QuadPart>>20),(unsigned long long)(available.QuadPart>>20));
-        else swprintf_s(line,256,L"%ls  drive type %u (capacity not queried or unavailable)",root,type);
+            lw_format(line,256,L"%ls  total %llu MiB | available %llu MiB",root,(unsigned long long)(total.QuadPart>>20),(unsigned long long)(available.QuadPart>>20));
+        else lw_format(line,256,L"%ls  drive type %u (capacity not queried or unavailable)",root,type);
         SendMessageW(list,LB_ADDSTRING,0,(LPARAM)line);
     }
 }
