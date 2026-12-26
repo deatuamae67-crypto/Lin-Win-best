@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+target/
+*.iso
+*.qcow2
+*.raw

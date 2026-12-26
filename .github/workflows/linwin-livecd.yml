@@ -1,10 +1,11 @@
 name: LinWin experimental LiveCD
 on:
+  workflow_call:
   push:
-    branches: [foundation/dual-compatibility]
-    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','native/**','crates/**']
+    branches: [foundation/dual-compatibility, main]
+    paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','tools/live_desktop.py','tools/smoke_live_desktop.py','tests/test_live_desktop.py','native/**','crates/**']
 concurrency:
-  group: linwin-livecd-${{ github.ref }}
+  group: linwin-livecd-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -13,7 +14,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
-      - run: python -m unittest discover -s tests -p test_guest_suite_result.py
+      - run: python3 -m unittest discover -s tests
+      - run: |
+          for test in tests/native_text.c tests/filename.c tests/preview.c; do
+            cc -std=c11 -pedantic -Wall -Wextra -Werror "$test" -o text-test
+            ./text-test
+          done
   image:
     runs-on: windows-2022
     timeout-minutes: 180
@@ -70,7 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/file_browser.c "/Fe:$dest/file-browser.exe" user32.lib shell32.lib comctl32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & cl /nologo /W4 /MT /GS native/desktop_launcher.c "/Fe:$dest/desktop-launcher.exe" user32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          & cl /nologo /W4 /MT /GS native/desktop_launcher.c "/Fe:$dest/desktop-launcher.exe" user32.lib gdi32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/security_panel.c "/Fe:$dest/security-panel.exe" user32.lib advapi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -81,9 +87,9 @@ jobs:
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
-          rustup toolchain install 1.85.0 --profile minimal --target $target
+          rustup toolchain install 1.85.1 --profile minimal --target $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo +1.85.0 build --release --manifest-path crates/Cargo.toml --target $target -p exec-router -p hardware-profile
+          cargo +1.85.1 build --locked --release --manifest-path crates/Cargo.toml --target $target -p exec-router -p hardware-profile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dest = "upstream/reactos/modules/livecd_extras/linwin"
           foreach ($name in @('exec-router','hardware-profile')) {
@@ -104,7 +110,7 @@ jobs:
           Copy-Item build/bootcd.iso build/livecd.iso
       - uses: actions/upload-artifact@v4
         with:
-          name: linwin-livecd-${{ matrix.arch }}
+          name: linwin-base-${{ matrix.arch }}
           path: build/livecd.iso
           if-no-files-found: error
           retention-days: 7
@@ -115,11 +121,27 @@ jobs:
       matrix:
         arch: [amd64, i386]
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: linwin-livecd-${{ matrix.arch }}
-      - run: sudo apt-get update && sudo apt-get install -y xorriso
+          name: linwin-base-${{ matrix.arch }}
+          path: base
       - run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso gcc-mingw-w64-i686-posix gcc-mingw-w64-x86-64-posix python3-venv
+          python3 -m venv .venv
+          .venv/bin/python -m pip install pefile==2024.8.26
+      - name: Add graphical startup and check native imports against the built image
+        run: |
+          set -euo pipefail
+          arch=x64
+          if [[ "${{ matrix.arch }}" == i386 ]]; then arch=x86; fi
+          .venv/bin/python tools/live_desktop.py "$arch" base/livecd.iso final --built-sha256 "$(sha256sum base/livecd.iso | cut -d' ' -f1)"
+          mv final/livecd.iso livecd.iso
+      - run: |
+          set -euo pipefail
           xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee boot-metadata.txt
           grep -E 'El Torito boot img.*BIOS.*[[:space:]]y[[:space:]]' boot-metadata.txt
           xorriso -osirrox on -indev livecd.iso -extract /extras/linwin payload
@@ -144,6 +166,7 @@ jobs:
           test -s payload/run-tests.cmd
           test -s payload/exec-router.exe
           test -s payload/hardware-profile.exe
+          python3 tools/pe_security_gate.py payload/*.exe
           sha256sum livecd.iso > image-sha256.txt
           if grep -E 'El Torito boot img.*UEFI.*[[:space:]]y[[:space:]]' boot-metadata.txt; then
             echo "UEFI boot entry present (execution unverified)" >> "$GITHUB_STEP_SUMMARY"
@@ -157,65 +180,49 @@ jobs:
           path: |
             boot-metadata.txt
             image-sha256.txt
+            final/build.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linwin-livecd-${{ matrix.arch }}
+          path: livecd.iso
+          if-no-files-found: error
+          retention-days: 7
+
   boot:
-    name: Kernel boot smoke (not desktop validation)
+    name: Open Files from the desktop (${{ matrix.arch }}, ${{ matrix.firmware }})
     needs: inspect
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, i386]
+        include:
+          - {arch: amd64, firmware: BIOS, artifact: linwin-livecd-serial-amd64}
+          - {arch: i386, firmware: BIOS, artifact: linwin-livecd-serial-i386}
+          - {arch: amd64, firmware: UEFI, artifact: linwin-uefi-diagnostics-amd64}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: linwin-livecd-${{ matrix.arch }}
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86
       - run: |
-          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -nic none -display none -monitor none -serial file:serial.log -cdrom livecd.iso -boot d || test "$?" = 124
-          grep -F ReactOS serial.log
-          if grep -Ei 'bugcheck|bug check|STOP: 0x|KERNEL PANIC' serial.log; then
-            echo "Potential fatal kernel error detected"
-            exit 1
-          fi
-          echo "Kernel banner observed; desktop and application execution remain unverified." >> "$GITHUB_STEP_SUMMARY"
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf tesseract-ocr tesseract-ocr-eng imagemagick
+      - run: |
+          set -euo pipefail
           sha256sum livecd.iso > image-sha256.txt
+          options=()
+          if [[ "${{ matrix.firmware }}" == UEFI ]]; then options=(--ovmf /usr/share/OVMF); fi
+          timeout 610 python3 tools/smoke_live_desktop.py livecd.iso evidence --timeout 550 "${options[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: linwin-livecd-serial-${{ matrix.arch }}
+          name: ${{ matrix.artifact }}
           path: |
-            serial.log
             image-sha256.txt
-
-  uefi:
-    name: UEFI x64 kernel smoke
-    needs: inspect
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: linwin-livecd-amd64
-      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf xorriso
-      - run: |
-          set -o pipefail
-          sha256sum livecd.iso > uefi-image-sha256.txt
-          xorriso -indev livecd.iso -report_el_torito plain 2>&1 | tee uefi-metadata.txt
-          if ! grep -E 'El Torito boot img.*UEFI.*[[:space:]]y[[:space:]]' uefi-metadata.txt; then
-            echo "UEFI unsupported by this image; execution not tested." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-          timeout 180 qemu-system-x86_64 -accel tcg -m 1024 -smp 2 -nic none -display none -monitor none -serial file:uefi-serial.log -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd -cdrom livecd.iso -boot d || test "$?" = 124
-          grep -F ReactOS uefi-serial.log
-          if grep -Ei 'bugcheck|bug check|STOP: 0x|KERNEL PANIC' uefi-serial.log; then exit 1; fi
-          echo "UEFI kernel banner observed; desktop and Secure Boot unverified." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: linwin-uefi-diagnostics-amd64
-          path: |
-            uefi-serial.log
-            uefi-metadata.txt
-            uefi-image-sha256.txt
+            evidence/*.json
+            evidence/*.png
+            evidence/*.log
+            evidence/last.txt

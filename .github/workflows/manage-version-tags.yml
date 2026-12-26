@@ -1,62 +1,82 @@
-name: Manage version tags
+name: Tag verified Lin-Win ISO pairs
 on:
   workflow_dispatch:
     inputs:
       channel:
-        description: Tag channel
+        description: Which aliases to advance after publishing the ISO pair
         type: choice
-        options:
-          - nightly
-          - release
-        default: nightly
+        options: [nightly, release, both]
+        default: both
       version:
-        description: Release version (e.g. v0.0.1)
+        description: Optional version override for release or both
+        required: false
         type: string
-        default: v0.0.1
-      publish:
-        description: Publish source-only GitHub release
-        type: boolean
-        default: false
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    branches: [feat/persistent-desktop]
+    paths: ['RELEASE_VERSION']
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: version-tags
+  group: linwin-iso-publication
   cancel-in-progress: false
+
 jobs:
-  tags:
-    runs-on: ubuntu-latest
+  media:
+    if: github.repository == 'deatuamae67-crypto/Lin-Win-best' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/persistent-desktop')
+    uses: ./.github/workflows/linwin-livecd.yml
+  tag:
+    needs: media
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel || 'both' }}
+      REQUESTED: ${{ inputs.version }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - name: Create tags
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel }}
-          VERSION: ${{ inputs.version }}
-          PUBLISH: ${{ inputs.publish }}
-          SHA: ${{ github.sha }}
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linwin-*
+          path: snapshots
+      - name: Require each image and all three desktop results from this run
         shell: bash
         run: |
           set -euo pipefail
-          repo="$GITHUB_REPOSITORY"
-          create_tag() {
-            gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$1" -f sha="$SHA"
-          }
-          if [[ "$CHANNEL" == nightly ]]; then
-            tag="nightly-$(date -u +%F)-${SHA:0:12}"
-            if ! gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
-              create_tag "$tag"
-            fi
-            if gh api "repos/$repo/git/ref/tags/nightly" >/dev/null 2>&1; then
-              gh api --method PATCH "repos/$repo/git/refs/tags/nightly" -f sha="$SHA" -F force=true
-            else
-              create_tag nightly
-            fi
-          else
-            [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
-            tag="$VERSION"
-            create_tag "$tag"
+          version="$REQUESTED"
+          if [[ -z "$version" ]]; then version="$(cat RELEASE_VERSION)"; fi
+          if [[ "$CHANNEL" == nightly ]]; then version=""; fi
+          if [[ "$GITHUB_REF" != refs/heads/main && "$CHANNEL" != nightly && "$version" != *-alpha.* ]]; then
+            echo "Only experimental alpha tags may originate on the integration branch" >&2
+            exit 1
           fi
-          if [[ "$PUBLISH" == true ]]; then
-            flags=()
-            if [[ "$CHANNEL" == nightly || "$tag" == *-* ]]; then flags+=(--prerelease); fi
-            gh release create "$tag" --repo "$repo" --verify-tag --generate-notes --notes "Source snapshot only; bootable ISO artifacts are not validated by this workflow." "${flags[@]}"
-          fi
+          mkdir pair
+          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$CHANNEL" --version "$version" --run-url "$RUN_URL" > pair/iso-report.json
+          echo "ISO_VERSION=$version" >> "$GITHUB_ENV"
+          cp snapshots/linwin-livecd-i386/livecd.iso pair/linwin-x86.iso
+          cp snapshots/linwin-livecd-amd64/livecd.iso pair/linwin-x64.iso
+          (cd pair && sha256sum *.iso > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
+      - name: Store both development images together before creating any tag
+        uses: actions/upload-artifact@v4
+        id: pair
+        with:
+          name: linwin-iso-pair-${{ github.sha }}
+          path: pair/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Advance only the requested aliases and keep immutable ISO history
+        env:
+          ARTIFACT_URL: ${{ steps.pair.outputs.artifact-url }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_URL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 tools/iso_tags.py snapshots "$GITHUB_SHA" "$CHANNEL" --version "$ISO_VERSION" --run-url "$ARTIFACT_URL" --publish
+          echo "Verified ISO pair at $ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
