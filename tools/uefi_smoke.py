@@ -16,6 +16,7 @@ START = (
     rb"INFO ACPI 2 RSDP validated",
     rb"INFO memory map descriptors: [1-9][0-9]*",
     rb"INFO PMM metadata initialized",
+    rb"INFO private CR3 and guarded NX stack active",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
@@ -23,10 +24,11 @@ START = (
 )
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
-    (b"m", rb"Managed pages: [1-9][0-9]*"),
+    (b"m", rb"Free pages: [1-9][0-9]*"),
     (b"l", rb"Lin-Win executive online"),
     (b"s", rb"Selected thread: 1"),
     (b"a", rb"ACPI XSDT: [1-9][0-9]*"),
+    (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
@@ -73,6 +75,14 @@ def check_line(line, pattern, headless):
                 raise RuntimeError("Unexpected video device")
         elif not (0 < width <= stride and height > 0):
             raise RuntimeError("Invalid GOP mode")
+
+
+def check_stack(reply):
+    root, sp = map(int, re.findall(r"[0-9]+", reply.split(": ", 1)[1]))
+    base = 0xffff800000000000
+    if not (1024**2 <= root < 1 << 47 and root % 4096 == 0 and
+            base + 4096 <= sp < base + 17 * 4096):
+        raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
 def check_frames(replies):
@@ -129,6 +139,7 @@ def interact(vm, serial, headless, timeout=90):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        check_stack(replies["r"])
         check_frames(replies)
         if pending or selector.select(0.2) or vm.poll() is not None:
             raise RuntimeError("Unexpected output or exit after final reply")

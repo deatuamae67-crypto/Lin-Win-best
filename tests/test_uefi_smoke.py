@@ -35,18 +35,29 @@ class MonitorTests(unittest.TestCase):
                 self.play(f"print({line!r})")
 
     def test_missing_memory_and_unexpected_video(self):
-        for line, index, headless in [(b"Managed pages: 0", 1, False),
+        for line, index, headless in [(b"Free pages: 0", 1, False),
                                        (b"GOP: 1x1 stride=1", -1, True),
                                        (b"GOP: 1280x800 stride=1", -1, False),
                                        (b"GOP: 0x0 stride=0", -1, False)]:
             with self.assertRaises(RuntimeError):
                 smoke.check_line(line, smoke.DIALOG[index][1], headless)
 
+    def test_stack_registers(self):
+        base = 0xffff800000000000
+        def reply(root, sp):
+            return f"Private CR3: {root} stack entry={sp}"
+
+        smoke.check_stack(reply(1048576, base + 17*4096 - 40))
+        for root, sp in [(0, base+4096), (1048577, base+4096),
+                         (1048576, base+4095), (1048576, base+17*4096)]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_stack(reply(root, sp))
+
     def test_persistent_frame_round_trip(self):
-        replies = {"m": "Managed pages: 4097", "b": "Allocated frame: 1048576 free=4096",
+        replies = {"m": "Free pages: 4097", "b": "Allocated frame: 1048576 free=4096",
                    "f": "Released frame: 1048576 free=4097"}
         smoke.check_frames(replies)
-        for key, bad in [("m", "Managed pages: 100"),
+        for key, bad in [("m", "Free pages: 100"),
                          ("b", "Allocated frame: 1048576 free=4097"),
                          ("f", "Released frame: 1048576 free=4096"),
                          ("f", "Released frame: 1052672 free=4097")]:
