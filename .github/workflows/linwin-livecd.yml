@@ -54,7 +54,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/system_panel.c "/Fe:$dest/system-panel.exe" user32.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & cl /nologo /W4 /MT /GS native/process_viewer.c "/Fe:$dest/process-viewer.exe" user32.lib psapi.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
+          & cl /nologo /W4 /MT /GS native/process_viewer.c "/Fe:$dest/process-viewer.exe" user32.lib psapi.lib gdi32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & cl /nologo /W4 /MT /GS native/control_center.c "/Fe:$dest/control-center.exe" user32.lib /link /SUBSYSTEM:WINDOWS /DYNAMICBASE /NXCOMPAT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

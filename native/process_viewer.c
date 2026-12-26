@@ -140,7 +140,7 @@ static void display(LWProcessTime keep, BOOL reset)
         else lw_format(ram, 48, L"%llu KiB", (unsigned long long)p->kib);
         if (p->threads) lw_format(threads, 16, L"%lu", p->threads);
         else lw_copy(threads, 16, L"--");
-        lw_format(line, 480, L"%ls\t%ls\t%lu\t%ls\t%ls", cpu, ram,
+        lw_format(line, 480, L"%-9ls%-17ls%-12lu%-10ls%ls", cpu, ram,
                   (unsigned long)p->time.pid, threads, p->name);
         index = SendMessageW(list, LB_ADDSTRING, 0, (LPARAM)line);
         if (index < 0 || SendMessageW(list, LB_SETITEMDATA, index, (LPARAM)(p - rows)) == LB_ERR) {
@@ -260,9 +260,9 @@ static HWND control(HWND parent, LPCWSTR type, LPCWSTR text, DWORD flags,
 
 static BOOL setup(HWND h)
 {
-    int tabs[] = {42, 116, 159, 202};
-    int i, unit = LOWORD(GetDialogBaseUnits());
-    const wchar_t *names[] = {L"CPU", L"Working set", L"PID", L"Threads", L"Name"};
+    HFONT font = (HFONT)GetStockObject(SYSTEM_FIXED_FONT);
+    HWND header;
+    wchar_t titles[96];
     query = control(h, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
                     8, 8, 170, 26, SEARCH);
     sort_box = control(h, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP,
@@ -271,16 +271,18 @@ static BOOL setup(HWND h)
     switch_button = control(h, L"BUTTON", L"Switch to", WS_TABSTOP, 522, 8, 105, 26, SWITCH);
     status = control(h, L"STATIC", L"", SS_NOPREFIX, 8, 44, 660, 22, STATUS);
     list = control(h, L"LISTBOX", L"", WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | WS_BORDER |
-                   LBS_USETABSTOPS | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY, 8, 94, 680, 280, LIST);
+                   LBS_NOINTEGRALHEIGHT | LBS_NOTIFY, 8, 94, 680, 280, LIST);
     if (!query || !sort_box || !pause_button || !switch_button || !status || !list ||
         !control(h, L"BUTTON", L"Refresh", WS_TABSTOP, 420, 8, 94, 26, REFRESH)) return FALSE;
-    for (i = 0; i < 5; ++i) {
-        int left = i ? MulDiv(tabs[i-1], unit, 4) : 0;
-        int right = i < 4 ? MulDiv(tabs[i], unit, 4) : left + 130;
-        if (!control(h, L"STATIC", names[i], 0, 10 + left, 72, right-left, 21, 0)) return FALSE;
-    }
-    SendMessageW(list, LB_SETTABSTOPS, 4, (LPARAM)tabs);
-    SendMessageW(list, LB_SETHORIZONTALEXTENT, 900, 0);
+    /* The guest's list box can ignore the first custom tab stop. A single
+     * stock font and matching field widths keep the columns readable. */
+    lw_format(titles, 96, L"%-9ls%-17ls%-12ls%-10ls%ls",
+              L"CPU", L"Working set", L"PID", L"Threads", L"Name");
+    header = control(h, L"STATIC", titles, SS_NOPREFIX, 10, 72, 600, 21, 0);
+    if (!font || !header) return FALSE;
+    SendMessageW(header, WM_SETFONT, (WPARAM)font, TRUE);
+    SendMessageW(list, WM_SETFONT, (WPARAM)font, TRUE);
+    SendMessageW(list, LB_SETHORIZONTALEXTENT, 2600, 0);
     SendMessageW(sort_box, CB_ADDSTRING, 0, (LPARAM)L"Sort by CPU");
     SendMessageW(sort_box, CB_ADDSTRING, 0, (LPARAM)L"Sort by RAM");
     SendMessageW(sort_box, CB_ADDSTRING, 0, (LPARAM)L"Sort by name");
