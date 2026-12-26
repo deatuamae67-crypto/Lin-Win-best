@@ -64,3 +64,24 @@ class RecoveryTests(unittest.TestCase):
             recovery.copy_disk(self.source, self.backup)
         self.assertFalse(self.backup.exists())
         self.assertEqual(self.source.read_bytes(), b"fixture")
+
+    def test_require_the_installed_desktop_before_update(self):
+        def read(volume, name):
+            if name == "freeldr.ini":
+                return b"[FREELOADER]\r\nDefaultOS=ReactOS\r\n"
+            return recovery.live.START
+        with (patch.object(recovery.installed_media, "volume", return_value="fat"),
+              patch.object(recovery.installed_media, "read_disk", side_effect=read) as load):
+            self.assertEqual(recovery.desktop_volume("closed.raw"), "fat")
+            load.side_effect = lambda v, name: b"not our startup"
+            with self.assertRaises(ValueError):
+                recovery.desktop_volume("closed.raw")
+            load.side_effect = lambda v, name: recovery.live.START
+            with self.assertRaises(ValueError):
+                recovery.desktop_volume("closed.raw")
+
+    def test_upgrade_does_not_replace_a_directory(self):
+        self.output.mkdir()
+        with patch.object(recovery, "check") as check, self.assertRaises(FileExistsError):
+            recovery.upgrade(self.source, self.output)
+        check.assert_not_called()
