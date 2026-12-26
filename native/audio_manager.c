@@ -12,7 +12,9 @@ static void refresh(void){
  _snwprintf_s(text,128,_TRUNCATE,L"Left: %u%%   Right: %u%%",(unsigned)(LOWORD(v)*100u/65535u),(unsigned)(HIWORD(v)*100u/65535u));SetWindowTextW(status,text);
 }
 static void volume(HWND h,int percent){
- DWORD v=(DWORD)percent*65535u/100u;
+ DWORD v;
+ if(percent<0||percent>100)return;
+ v=(DWORD)percent*65535u/100u;
  if(!device||waveOutSetVolume(device,MAKELONG(v,v))!=MMSYSERR_NOERROR)MessageBoxW(h,L"Volume change unavailable.",L"Lin-Win Audio",MB_OK|MB_ICONERROR);
  refresh();
 }
