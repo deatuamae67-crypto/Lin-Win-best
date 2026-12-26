@@ -100,3 +100,24 @@ class InstalledTests(unittest.TestCase):
             self.assertIn(b"--negative", stage.script(ID, True))
             with self.assertRaises(ValueError):
                 stage.prepare(root, test, ID)
+
+    def test_diagnose_stopped_vm_independently_of_serial(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            ports = [folder / "one.log", folder / "two.log"]
+            for port in ports:
+                port.write_bytes(b"")
+            for contents, diagnosis in [
+                    ([b""], "missing-or-stale-runonce"),
+                    ([START, b""], "missing-or-stale-probe"),
+                    ([START, OK.splitlines()[0]], "incomplete-probe"),
+                    ([START, FAIL], "unexpected-application-result"),
+                    ([START, OK], "serial-transport")]:
+                with (patch.object(media, "read_disk", side_effect=contents),
+                      patch.object(media, "volume", return_value="fat")):
+                    self.assertEqual(install_vm.diagnose("disk", ID, ports, False), diagnosis)
+            ports[0].write_bytes(OK)
+            with (patch.object(media, "read_disk", side_effect=[START, OK]),
+                  patch.object(media, "volume", return_value="fat")):
+                self.assertEqual(install_vm.diagnose("disk", ID, ports, False),
+                                 "guest-output-present-check-vm-and-installed-bytes")
