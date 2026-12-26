@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <wchar.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include "filename.h"
 #include <commctrl.h>
 #include <string.h>
 #include "linwin_text.h"
@@ -11,6 +13,7 @@ static wchar_t current[MAX_PATH], copied[MAX_PATH], tabs[8][MAX_PATH];
 static HWND namebox, filterbox, tabbar;
 static int cut, tabcount=1, active;
 static BOOL busy;
+static int pending;
 static volatile LONG cancel_transfer;
 #define TRANSFER_PROGRESS (WM_APP+2)
 static DWORD CALLBACK progress(LARGE_INTEGER total,LARGE_INTEGER done,LARGE_INTEGER a,LARGE_INTEGER b,DWORD stream,DWORD reason,HANDLE src,HANDLE dst,LPVOID ctx){
@@ -34,9 +37,6 @@ static BOOL selected(wchar_t *out){
  if(i<0)return FALSE;
  len=SendMessageW(list,LB_GETTEXTLEN,i,0);if(len<0||len>=MAX_PATH)return FALSE;
  SendMessageW(list,LB_GETTEXT,i,(LPARAM)n);return join(out,current,n);
-}
-static BOOL valid_name(const wchar_t *n){
- size_t len=wcslen(n);return len&&wcscmp(n,L".")&&wcscmp(n,L"..")&&!wcspbrk(n,L"\\/:*?\"<>|")&&n[len-1]!=L'.'&&n[len-1]!=L' ';
 }
 static void error(HWND h){MessageBoxW(h,L"Operation failed or is unsupported.",L"Lin-Win Files",MB_OK|MB_ICONERROR);}
 static void preview(HWND h,const wchar_t *path){
@@ -74,6 +74,102 @@ static void browse(HWND h,const wchar_t *path){
  if(index>=0)SendMessageW(list,LB_SETITEMDATA,index,(LPARAM)data.dwFileAttributes);
  }while(FindNextFileW(f,&data));if(GetLastError()!=ERROR_NO_MORE_FILES)MessageBoxW(h,L"Directory listing incomplete",L"Lin-Win Files",MB_OK|MB_ICONWARNING);FindClose(f);
 }
+static void home(HWND h)
+{
+    wchar_t path[MAX_PATH];
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PERSONAL, NULL, 0, path)) &&
+        GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+        browse(h, path);
+    } else {
+        UINT n = GetWindowsDirectoryW(path, MAX_PATH);
+        if (n && n < MAX_PATH) browse(h, path);
+    }
+}
+
+static void new_document(HWND h)
+{
+    wchar_t path[MAX_PATH], name[MAX_PATH], editor[MAX_PATH], cmd[2*MAX_PATH+8];
+    HANDLE file;
+    STARTUPINFOW si = {0};
+    PROCESS_INFORMATION pi;
+    UINT n = GetSystemDirectoryW(editor, MAX_PATH);
+    if (!n || n >= MAX_PATH - 12 || !current[0]) { error(h); return; }
+    lw_copy(editor + n, MAX_PATH - n, L"\\notepad.exe");
+    GetWindowTextW(namebox, name, MAX_PATH);
+    if (!lw_valid_name(name)) {
+        MessageBoxW(h,L"Enter a valid document name in the first field.",L"New text file",MB_OK);
+        SetFocus(namebox);
+        return;
+    }
+    n = (UINT)wcslen(name);
+    if ((n < 4 || lstrcmpiW(name+n-4,L".txt")) &&
+        lw_copy(name+n,MAX_PATH-n,L".txt")) { error(h); return; }
+    if (!join(path,current,name) ||
+        lw_format(cmd,2*MAX_PATH+8,L"\"%ls\" \"%ls\"",editor,path)<0) { error(h); return; }
+    file = CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        DWORD code = GetLastError();
+        MessageBoxW(h,code==ERROR_FILE_EXISTS||code==ERROR_ALREADY_EXISTS ?
+                    L"Name already in use. Choose another name." :
+                    L"Cannot create this file. Check the name and write access.",
+                    L"New text file",MB_OK|MB_ICONWARNING);
+        return;
+    }
+    CloseHandle(file);
+    SetWindowTextW(namebox,L"");
+    SetWindowTextW(filterbox,L"");
+    browse(h,current);
+    SendMessageW(list,LB_SELECTSTRING,(WPARAM)-1,(LPARAM)name);
+    si.cb=sizeof si;
+    if (!CreateProcessW(editor,cmd,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)) {
+        MessageBoxW(h,L"The file was created but Notepad could not be opened.",L"Lin-Win Files",MB_OK);
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+static void edit_name(int action)
+{
+    pending=action;
+    SetFocus(namebox);
+    SetWindowTextW(namebox,L"");
+    if (action==31) {
+        wchar_t full[MAX_PATH];
+        if (selected(full)) SetWindowTextW(namebox,wcsrchr(full,L'\\')+1);
+    }
+    SendMessageW(namebox,EM_SETSEL,0,-1);
+}
+
+static BOOL shortcut(HWND h, const MSG *m)
+{
+    int ctrl=GetKeyState(VK_CONTROL)<0;
+    int action=0;
+    if (m->message!=WM_KEYDOWN) return FALSE;
+    if (ctrl && m->wParam=='L') {
+        SetFocus(address);
+        SendMessageW(address,EM_SETSEL,0,-1);
+        return TRUE;
+    }
+    if (ctrl && m->wParam=='N') {
+        edit_name(GetKeyState(VK_SHIFT)<0 ? 30 : 44);
+        return TRUE;
+    }
+    if (ctrl && m->wParam=='T') action=39;
+    if (ctrl && m->wParam=='W') action=42;
+    if (m->wParam==VK_F5) action=46;
+    if (m->wParam==VK_F2 && m->hwnd==list) { edit_name(31); return TRUE; }
+    if (m->wParam==VK_RETURN) {
+        if (m->hwnd==address) action=1;
+        if (m->hwnd==namebox) action=pending ? pending : 44;
+        if (m->hwnd==filterbox) action=38;
+        if (m->hwnd==list) action=37;
+    }
+    if (!action) return FALSE;
+    SendMessageW(h,WM_COMMAND,action,0);
+    return TRUE;
+}
+
 static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  wchar_t path[MAX_PATH],name[MAX_PATH];LRESULT index;
  switch(m){
@@ -85,10 +181,17 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(!address||!list||!CreateWindowW(L"BUTTON",L"Go",WS_CHILD|WS_VISIBLE|WS_TABSTOP,436,36,64,26,h,(HMENU)(INT_PTR)1,NULL,NULL)||!CreateWindowW(L"BUTTON",L"Up",WS_CHILD|WS_VISIBLE|WS_TABSTOP,508,36,64,26,h,(HMENU)(INT_PTR)2,NULL,NULL))return -1;
  namebox=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,8,68,240,24,h,NULL,NULL,NULL);
  filterbox=CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,260,68,240,24,h,NULL,NULL,NULL);
- {const wchar_t *labels[]={L"New folder",L"Rename",L"Copy",L"Cut",L"Paste",L"Recycle",L"Properties",L"Open",L"Filter",L"New tab",L"Recycle Bin",L"Cancel transfer",L"Close tab",L"Text preview"};int k;
- for(k=0;k<14;k++)if(!CreateWindowW(L"BUTTON",labels[k],WS_CHILD|WS_VISIBLE|WS_TABSTOP,8+(k%6)*108,96+(k/6)*26,104,24,h,(HMENU)(INT_PTR)(30+k),NULL,NULL))return -1;}
+ {const wchar_t *labels[]={L"New folder",L"Rename",L"Copy",L"Cut",L"Paste",L"Recycle",L"Properties",L"Open",L"Filter",L"New tab",L"Recycle Bin",L"Cancel transfer",L"Close tab",L"Text preview",L"New text file",L"Documents",L"Refresh"};int k;
+ for(k=0;k<17;k++)if(!CreateWindowW(L"BUTTON",labels[k],WS_CHILD|WS_VISIBLE|WS_TABSTOP,8+(k%6)*108,96+(k/6)*26,104,24,h,(HMENU)(INT_PTR)(30+k),NULL,NULL))return -1;}
  if(!namebox||!filterbox||!tabbar)return -1;
- {UINT n=GetWindowsDirectoryW(path,MAX_PATH);if(n&&n<MAX_PATH)browse(h,path);}return 0;
+ SendMessageW(namebox,EM_SETLIMITTEXT,MAX_PATH-1,0);
+ SendMessageW(filterbox,EM_SETLIMITTEXT,MAX_PATH-1,0);
+ SendMessageW(address,EM_SETLIMITTEXT,MAX_PATH-1,0);
+ home(h);return 0;
+ case WM_GETMINMAXINFO:
+ ((MINMAXINFO *)l)->ptMinTrackSize.x=681;
+ ((MINMAXINFO *)l)->ptMinTrackSize.y=300;
+ return 0;
  case WM_SIZE:if(list)MoveWindow(list,8,180,LOWORD(l)>16?LOWORD(l)-16:0,HIWORD(l)>188?HIWORD(l)-188:0,TRUE);return 0;
  case WM_NOTIFY:
  if(((NMHDR*)l)->idFrom==20&&((NMHDR*)l)->code==TCN_SELCHANGE){int t=TabCtrl_GetCurSel(tabbar);if(t>=0&&t<tabcount){active=t;lw_copy(path,MAX_PATH,tabs[t]);browse(h,path);}}return 0;
@@ -96,13 +199,18 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case TRANSFER_DONE:SetWindowTextW(h,L"Lin-Win Files");busy=FALSE;if(w&&l)copied[0]=0;if(!w)error(h);lw_copy(path,MAX_PATH,current);browse(h,path);return 0;
  case WM_CLOSE:if(busy){MessageBoxW(h,L"Wait for the transfer to finish.",L"Lin-Win Files",MB_OK);return 0;}break;
  case WM_COMMAND:
- if(LOWORD(w)>=30&&LOWORD(w)<=43){
+ if((HWND)l==namebox&&HIWORD(w)==EN_KILLFOCUS)pending=0;
+ if(LOWORD(w)>=30&&LOWORD(w)<=46){
  int id=LOWORD(w);wchar_t dst[MAX_PATH];BOOL sel=selected(path);
  if(id==41){InterlockedExchange(&cancel_transfer,1);return 0;}
  if(busy)return 0;
+ pending=0;
+ if(id==44){new_document(h);return 0;}
+ if(id==45){SetWindowTextW(filterbox,L"");home(h);return 0;}
+ if(id==42&&tabcount==1)return 0;
  if(id==42&&tabcount>1){int k;TabCtrl_DeleteItem(tabbar,active);for(k=active;k<tabcount-1;k++)lw_copy(tabs[k],MAX_PATH,tabs[k+1]);tabcount--;if(active>=tabcount)active=tabcount-1;TabCtrl_SetCurSel(tabbar,active);lw_copy(path,MAX_PATH,tabs[active]);browse(h,path);return 0;}
  if(id==43&&sel){text_preview(h,path);return 0;}
- if(id==30||id==31){GetWindowTextW(namebox,name,MAX_PATH);if(!valid_name(name)||!join(dst,current,name)){error(h);return 0;}if(id==30?!CreateDirectoryW(dst,NULL):(!sel||!MoveFileW(path,dst)))error(h);}
+ if(id==30||id==31){GetWindowTextW(namebox,name,MAX_PATH);if(!lw_valid_name(name)||!join(dst,current,name)){error(h);return 0;}if(id==30?!CreateDirectoryW(dst,NULL):(!sel||!MoveFileW(path,dst)))error(h);}
  if((id==32||id==33)&&sel){DWORD attr=GetFileAttributesW(path);if(attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))){error(h);return 0;}lw_copy(copied,MAX_PATH,path);cut=id==33;}
  if(id==34&&copied[0]){const wchar_t *base=wcsrchr(copied,L'\\');Transfer *t;HANDLE thread;if(!base||!join(dst,current,base+1)||GetFileAttributesW(dst)!=INVALID_FILE_ATTRIBUTES){error(h);return 0;}t=HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*t));if(!t){error(h);return 0;}t->window=h;t->move=cut;lw_copy(t->src,MAX_PATH,copied);lw_copy(t->dst,MAX_PATH,dst);InterlockedExchange(&cancel_transfer,0);busy=TRUE;thread=CreateThread(NULL,0,transfer_worker,t,0,NULL);if(!thread){busy=FALSE;HeapFree(GetProcessHeap(),0,t);error(h);}else CloseHandle(thread);return 0;}
  if(id==35&&sel)recycle(h,path);
@@ -118,4 +226,4 @@ static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  case WM_DESTROY:PostQuitMessage(0);return 0;
  default:break;}return DefWindowProcW(h,m,w,l);
 }
-int WINAPI wWinMain(HINSTANCE i,HINSTANCE p,LPWSTR c,int s){WNDCLASSW wc={0};HWND h;MSG m;BOOL r;(void)p;(void)c;InitCommonControls();wc.lpfnWndProc=proc;wc.hInstance=i;wc.lpszClassName=L"LinWinFiles";wc.hCursor=LoadCursorW(NULL,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);if(!RegisterClassW(&wc))return 1;h=CreateWindowW(wc.lpszClassName,L"Lin-Win Files",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,720,480,NULL,NULL,i,NULL);if(!h)return 2;ShowWindow(h,s);while((r=GetMessageW(&m,NULL,0,0))>0){if(!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}return r<0?3:(int)m.wParam;}
+int WINAPI wWinMain(HINSTANCE i,HINSTANCE p,LPWSTR c,int s){WNDCLASSW wc={0};HWND h;MSG m;BOOL r;(void)p;(void)c;InitCommonControls();wc.lpfnWndProc=proc;wc.hInstance=i;wc.lpszClassName=L"LinWinFiles";wc.hCursor=LoadCursorW(NULL,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);if(!RegisterClassW(&wc))return 1;h=CreateWindowW(wc.lpszClassName,L"Lin-Win Files",WS_OVERLAPPEDWINDOW,max(0,(GetSystemMetrics(SM_CXSCREEN)-720)/2),max(0,(GetSystemMetrics(SM_CYSCREEN)-480)/2),720,480,NULL,NULL,i,NULL);if(!h)return 2;ShowWindow(h,s);while((r=GetMessageW(&m,NULL,0,0))>0){if(!shortcut(h,&m)&&!IsDialogMessageW(h,&m)){TranslateMessage(&m);DispatchMessageW(&m);}}return r<0?3:(int)m.wParam;}
