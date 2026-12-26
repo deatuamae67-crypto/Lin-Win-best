@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <stdio.h>
 int main(void) {
+    puts("LINWIN_WIN_BEHAVIOR_STARTED");
+    fflush(stdout);
     HANDLE job=CreateJobObjectW(NULL,NULL);
     if(!job) return 1;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION set={0}, got={0};
