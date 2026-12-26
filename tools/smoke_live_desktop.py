@@ -45,6 +45,15 @@ def qmp(vm, cmd, **args):
             return obj["return"]
 
 
+def open_files(vm):
+    # Leave enough time for keyboard release under TCG. Escape clears a
+    # partial query if the guest previously received a repeated character.
+    for key in ("esc", "ctrl-f", "f", "i", "l", "ret"):
+        qmp(vm, "send-key", keys=[{"type": "qcode", "data": k}
+                                  for k in key.split("-")], **{"hold-time": 65})
+        time.sleep(0.7)
+
+
 def test_vm(image, out, seconds, cpu, ovmf=None):
     out.mkdir(parents=True, exist_ok=False)
     args = ["qemu-system-x86_64", "-machine", "pc", "-accel", "tcg", "-cpu", cpu,
@@ -67,12 +76,18 @@ def test_vm(image, out, seconds, cpu, ovmf=None):
             if "QMP" not in json.loads(vm.stdout.readline()):
                 raise RuntimeError("Missing monitor greeting")
             qmp(vm, "qmp_capabilities")
+            attempts = 0
             for stage in ("locale", "live", "launcher", "files"):
                 while time.monotonic() - start < seconds:
                     time.sleep(2)
                     qmp(vm, "screendump", filename="frame.ppm")
                     words = recognize(out / "frame.ppm", out / "frame.png")
                     (out / "last.txt").write_text(words, encoding="utf-8")
+                    if (stage == "files" and "no matches" in words.lower() and
+                            "search" in words.lower() and attempts < 3):
+                        attempts += 1
+                        open_files(vm)
+                        continue
                     if not detect(stage, words):
                         continue
                     subprocess.run(["convert", out / "frame.ppm", out / f"{stage}.png"],
@@ -84,10 +99,7 @@ def test_vm(image, out, seconds, cpu, ovmf=None):
                     if stage in ("locale", "live"):
                         qmp(vm, "send-key", keys=[{"type": "qcode", "data": "ret"}])
                     if stage == "launcher":
-                        for key in ["ctrl-f", "f", "i", "l", "e", "s", "ret"]:
-                            qmp(vm, "send-key", keys=[{"type": "qcode", "data": k}
-                                                   for k in key.split("-")])
-                            time.sleep(0.35)
+                        open_files(vm)
                     break
                 else:
                     raise TimeoutError("No guest evidence for " + stage)
