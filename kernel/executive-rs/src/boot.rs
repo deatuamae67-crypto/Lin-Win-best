@@ -65,7 +65,9 @@ pub struct AcpiInfo {
 
 impl AcpiInfo {
     pub fn from_rsdp(address: u64, bytes: &[u8]) -> Option<Self> {
-        if address == 0 || address % 16 != 0 {
+        // UEFI supplies a direct pointer. The 16-byte legacy BIOS scan step
+        // does not constrain the alignment of the byte slice in OVMF.
+        if address == 0 {
             return None;
         }
         address.checked_add(bytes.len() as u64)?;
@@ -240,6 +242,7 @@ mod tests {
         let checksum = |x: &[u8]| x.iter().fold(0u8, |a, b| a.wrapping_sub(*b));
         b[8] = checksum(&b[..20]);
         b[32] = checksum(&b);
+        assert_eq!(AcpiInfo::from_rsdp(0x0f77d014, &b).unwrap().xsdt, 0x2000);
         assert_eq!(AcpiInfo::from_rsdp(0x1000, &b).unwrap().xsdt, 0x2000);
         assert!(AcpiInfo::from_rsdp(0x1000, &b[..35]).is_none());
         b[31] ^= 1;
