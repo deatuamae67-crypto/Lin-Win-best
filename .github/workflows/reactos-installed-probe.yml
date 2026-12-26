@@ -14,6 +14,15 @@ on:
       - 'tests/test_installed_setup.py'
 permissions:
   contents: read
+env:
+  # Ubuntu 24.04 amd64 versions used by the verified desktop media builds.
+  MINGW_PACKAGES: >-
+    gcc-mingw-w64-x86-64-posix=13.2.0-6ubuntu1+26.1
+    gcc-mingw-w64-x86-64-posix-runtime=13.2.0-6ubuntu1+26.1
+    gcc-mingw-w64-base=13.2.0-6ubuntu1+26.1
+    binutils-mingw-w64-x86-64=2.41.90.20240122-1ubuntu1+11.4
+    mingw-w64-common=11.0.1-3build1
+    mingw-w64-x86-64-dev=11.0.1-3build1
 concurrency:
   group: installed-probe-${{ github.ref }}
   cancel-in-progress: true
@@ -28,8 +37,9 @@ jobs:
       - run: |
           set -euo pipefail
           python3 -m unittest discover -s tests
+          read -r -a toolchain <<< "$MINGW_PACKAGES"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-posix
+          sudo apt-get install -y --no-install-recommends "${toolchain[@]}"
           cc=x86_64-w64-mingw32-gcc-posix
           "$cc" -O2 -Wall -Wextra -Werror -Dmain=linwin_behavior -c tests/windows/behavior_probe.c -o behavior.o
           "$cc" -O2 -s -static -Wl,--nxcompat,--dynamicbase,--no-insert-timestamp behavior.o tests/windows/installed_probe.c -ladvapi32 -o linwin-probe.exe
@@ -106,8 +116,9 @@ jobs:
       - name: Install on a fresh isolated drive and require matching FAT and UART results
         run: |
           set -euo pipefail
+          read -r -a toolchain <<< "$MINGW_PACKAGES"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils seabios libarchive-tools mtools python3-pefile gcc-mingw-w64-x86-64-posix
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils seabios libarchive-tools mtools python3-pefile "${toolchain[@]}"
           test -s input/build/bootcdregtest.iso
           opts=()
           if [[ "${{ matrix.scenario }}" == negative ]]; then opts+=(--negative); fi
