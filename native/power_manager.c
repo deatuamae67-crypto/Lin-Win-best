@@ -9,7 +9,7 @@ static void refresh(void){
  if(GetSystemPowerStatus(&s)){
  const wchar_t *ac=s.ACLineStatus==1?L"Connected":s.ACLineStatus==0?L"Disconnected":L"Unknown";
  if(s.BatteryLifePercent<=100) _snwprintf_s(text,256,_TRUNCATE,L"AC: %ls | Battery: %u%%",ac,(unsigned)s.BatteryLifePercent);
- else _snwprintf_s(text,256,_TRUNCATE,L"AC status: %u | Battery unavailable",(unsigned)s.ACLineStatus);
+ else _snwprintf_s(text,256,_TRUNCATE,L"AC: %ls | Battery unavailable",ac);
  SetWindowTextW(status,text);
  }else SetWindowTextW(status,L"Power information unavailable");
  {BOOL available=GetPwrCapabilities(&caps);EnableWindow(sleepButton,available&&(caps.SystemS1||caps.SystemS2||caps.SystemS3));EnableWindow(hibernateButton,available&&caps.SystemS4&&caps.HiberFilePresent);}
