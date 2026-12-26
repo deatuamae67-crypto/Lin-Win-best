@@ -1,5 +1,6 @@
 #![no_std]
 #![no_main]
+mod exceptions;
 mod stack;
 use core::ffi::c_void;
 use linwin_executive::{
@@ -394,6 +395,8 @@ fn monitor(
     sp: u64,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
+    // SAFETY: single-CPU entry from the validated private stack with IF clear.
+    unsafe { exceptions::install(pool) }
     let mut held = [0u64; 16];
     let mut depth = 0usize;
     let mut fs = MemFs::<4, 256>::new();
@@ -404,6 +407,7 @@ fn monitor(
     }
     let mut scheduler = RoundRobin::<4>::new();
     if scheduler.add(1).is_ok() && scheduler.next() == Some(1) {
+        exceptions::bootstrap_task(1);
         serial(b"INFO scheduler selection initialized\n");
     }
     let mut ipc = Mailbox::<4>::new();
@@ -425,7 +429,7 @@ fn monitor(
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -466,6 +470,8 @@ fn monitor(
  118=>{serial(b"GOP: ");decimal(info.width as u64);serial(b"x");decimal(info.height as u64);serial(b" stride=");decimal(info.stride as u64);serial(b"\n");},
  112=>pci_inventory(),
  100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");match linwin_executive::partition::mbr(&sector){Ok(parts)=>{for part in parts.iter().flatten(){serial(b"Partition type=");hex(part.kind as u32);serial(b" first=");decimal(part.first as u64);serial(b" sectors=");decimal(part.sectors as u64);serial(b"\n");}},Err(_)=>serial(b"Invalid or unsupported MBR\n")}}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
+ 103=>exceptions::probe_guard(),
+ 117=>exceptions::probe_opcode(),
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }
