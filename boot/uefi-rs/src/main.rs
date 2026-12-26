@@ -1,5 +1,6 @@
 #![no_std]
 #![no_main]
+mod stack;
 use core::ffi::c_void;
 use linwin_executive::{
     boot::{acpi_range, map_capacity, AcpiInfo, BootInfo, BOOT_MAGIC},
@@ -346,9 +347,7 @@ fn paint(info: &BootInfo) {
 }
 
 fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut [u8]) -> ! {
-    use linwin_executive::{
-        frames::Frames, memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message,
-    };
+    use linwin_executive::frames::Frames;
     // Keep firmware mappings and stack; only conventional memory is considered.
     if acpi.is_some() {
         serial(b"INFO ACPI 2 RSDP validated\n");
@@ -377,13 +376,26 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
         (acpi.map_or(0, |a| a.rsdp), if acpi.is_some() { 36 } else { 0 }),
         (acpi.map_or(0, |a| a.xsdt), if acpi.is_some() { 36 } else { 0 }),
     ];
-    let Ok(mut pool) = Frames::<256>::from_uefi(map, info.descriptor_bytes as usize, &reserved, bits) else {
+    let Ok(pool) = Frames::<256>::from_uefi(map, info.descriptor_bytes as usize, &reserved, bits) else {
         serial(b"ERROR unsafe or exhausted physical memory map\n");
         halt()
     };
+    serial(b"INFO PMM metadata initialized\n");
+    // SAFETY: this is the only entry after a successful firmware handoff.
+    // The map and bitmap have unique live allocations and their frames are excluded.
+    unsafe { stack::enter(info, map, acpi, pool) }
+}
+
+fn monitor(
+    info: &BootInfo,
+    acpi: Option<&AcpiInfo>,
+    pool: &mut linwin_executive::frames::Frames<'_, 256>,
+    root: u64,
+    sp: u64,
+) -> ! {
+    use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     let mut held = [0u64; 16];
     let mut depth = 0usize;
-    serial(b"INFO PMM metadata initialized\n");
     let mut fs = MemFs::<4, 256>::new();
     if let Ok(node) = fs.create(b"boot.log") {
         if fs.write(node, 0, b"Lin-Win executive online").is_ok() {
@@ -413,8 +425,9 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | a ACPI | v video | p PCI inventory | d disk probe | q halt\n"),
- 109=>{serial(b"Managed pages: ");decimal(pool.total() as u64);serial(b"\n");},
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | q halt\n"),
+ 109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
+ 114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
     if depth == held.len() {
         serial(b"Hold limit reached\n");
