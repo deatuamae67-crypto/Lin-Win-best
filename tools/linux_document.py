@@ -1,5 +1,6 @@
 """Send a single selected file to a diskless, offline Linux x64 guest."""
 import argparse
+import codecs
 import gzip
 import hashlib
 from pathlib import Path
@@ -10,7 +11,15 @@ import subprocess
 import tempfile
 
 KERNEL_SHA256 = "33bd4f6bd001900de3bf4b3f2e1f77d7a6546b9d3224467c3f80d7a5904e8876"
-OPERATIONS = {"uppercase": [b"/bin/tr", b"a-z", b"A-Z"], "bytes": [b"/bin/wc", b"-c"]}
+OPERATIONS = {
+    "uppercase": [b"/bin/tr", b"a-z", b"A-Z"],
+    "lowercase": [b"/bin/tr", b"A-Z", b"a-z"],
+    "bytes": [b"/bin/wc", b"-c"],
+    "lines": [b"/bin/wc", b"-l"],
+    "sha256": [b"/bin/sha256sum"],
+    "unix-text": [b"/bin/dos2unix"],
+    "windows-text": [b"/bin/unix2dos"],
+}
 LIMIT = 24 * 1024
 INIT = b"""#!/bin/busybox sh
 /bin/busybox stty -F /dev/ttyS1 115200 raw -echo || exit 1
@@ -18,6 +27,40 @@ INIT = b"""#!/bin/busybox sh
 /bin/busybox echo LINWIN_DOCUMENT_COMPLETE
 /bin/busybox poweroff -f
 """
+
+
+def prepare(data, operation):
+    """Return guest stdin, independently expected stdout and a host output prefix."""
+    if len(data) > LIMIT:
+        raise ValueError("document exceeds 24 KiB")
+    prefix = b""
+    if operation in ("unix-text", "windows-text"):
+        if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+            raise ValueError("UTF-32 is unsupported")
+        utf16 = data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+        text = data.decode("utf-16" if utf16 else "utf-8-sig", errors="strict")
+        if "\0" in text or "\r" in text.replace("\r\n", "") or text.startswith("\ufeff"):
+            raise ValueError("ambiguous text, embedded NUL or bare carriage return")
+        data = text.encode("utf-8")
+        expected = data.replace(b"\r\n", b"\n")
+        if operation == "windows-text":
+            expected = expected.replace(b"\n", b"\r\n")
+            prefix = codecs.BOM_UTF8
+    elif operation == "uppercase":
+        expected = data.upper()
+    elif operation == "lowercase":
+        expected = data.lower()
+    elif operation == "lines":
+        expected = str(data.count(b"\n")).encode() + b"\n"
+    elif operation == "bytes":
+        expected = str(len(data)).encode() + b"\n"
+    elif operation == "sha256":
+        expected = hashlib.sha256(data).hexdigest().encode() + b"  -\n"
+    else:
+        raise ValueError("unsupported operation")
+    if len(data) > LIMIT or len(prefix) + len(expected) > LIMIT:
+        raise ValueError("converted document exceeds 24 KiB")
+    return data, expected, prefix
 
 
 def request(number, operation):
@@ -72,8 +115,7 @@ def execute(kernel, busybox, helper, source, dest, operation, kernel_hash=KERNEL
         raise ValueError("choose a regular input and an unused output path")
     with source.open("rb") as f:
         data = f.read(LIMIT+1)
-    if len(data) > LIMIT:
-        raise ValueError("document exceeds 24 KiB")
+    data, expected, prefix = prepare(data, operation)
     with kernel.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != kernel_hash:
             raise ValueError("kernel digest mismatch")
@@ -94,11 +136,10 @@ def execute(kernel, busybox, helper, source, dest, operation, kernel_hash=KERNEL
         if boot.splitlines().count(b"LINWIN_DOCUMENT_COMPLETE") != 1 or reply.stat().st_size > 65540:
             raise RuntimeError("no valid Linux completion signal: " + repr(boot[-500:]))
         result = response(number, reply.read_bytes())
-        expected = data.upper() if operation == "uppercase" else str(len(data)).encode()+b"\n"
         if result != expected:
             raise ValueError("unexpected utility output")
     with dest.open("xb") as target:
-        target.write(result)
+        target.write(prefix + result)
     return number
 
 

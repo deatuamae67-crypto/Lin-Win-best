@@ -11,6 +11,16 @@ use std::process::{Command, Stdio};
 fn utility(args: &[String]) -> io::Result<&'static [&'static str]> {
     if args == ["/bin/tr", "a-z", "A-Z"] {
         Ok(&["tr", "a-z", "A-Z"])
+    } else if args == ["/bin/tr", "A-Z", "a-z"] {
+        Ok(&["tr", "A-Z", "a-z"])
+    } else if args == ["/bin/wc", "-l"] {
+        Ok(&["wc", "-l"])
+    } else if args == ["/bin/dos2unix"] {
+        Ok(&["dos2unix"])
+    } else if args == ["/bin/unix2dos"] {
+        Ok(&["unix2dos"])
+    } else if args == ["/bin/sha256sum"] {
+        Ok(&["sha256sum"])
     } else if args == ["/bin/wc", "-c"] {
         Ok(&["wc", "-c"])
     } else {
@@ -32,7 +42,7 @@ fn main() -> io::Result<()> {
             "invalid document job",
         ));
     }
-    // Both utilities consume stdin only. No path, PATH lookup, or shell comes from the caller.
+    // All utilities consume stdin only. No path, PATH lookup, or shell comes from the caller.
     let mut command = Command::new("/bin/busybox");
     #[cfg(target_os = "linux")]
     {
@@ -68,6 +78,11 @@ mod tests {
     #[test]
     fn supported() {
         assert!(check(&["/bin/wc", "-c"]));
+        assert!(check(&["/bin/wc", "-l"]));
+        assert!(check(&["/bin/tr", "A-Z", "a-z"]));
+        assert!(check(&["/bin/dos2unix"]));
+        assert!(check(&["/bin/unix2dos"]));
+        assert!(check(&["/bin/sha256sum"]));
         assert!(check(&["/bin/tr", "a-z", "A-Z"]));
     }
     #[test]
@@ -75,5 +90,9 @@ mod tests {
         assert!(!check(&["/bin/wc", "-c", "/other"]));
         assert!(!check(&["/bin/tr", "a-z", "A-Z", ""]));
         assert!(!check(&["/bin/sh"]));
+        assert!(!check(&["/bin/dos2unix", "/input"]));
+        assert!(!check(&["/bin/unix2dos", "-u"]));
+        assert!(!check(&["/bin/sha256sum", "-c"]));
+        assert!(!check(&["/bin/wc", "-l", "/request"]));
     }
 }
