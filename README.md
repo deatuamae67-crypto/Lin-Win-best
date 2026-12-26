@@ -33,7 +33,7 @@ These components do not establish full application compatibility, hardware suppo
 
 See the [experimental LiveCD workflow](.github/workflows/linwin-livecd.yml) for the current build procedure. CI artifacts are experimental and may not boot. The workflow cancels superseded builds on the same concurrency group.
 
-Development is tracked in [PR #2](https://github.com/deatuamae67-crypto/Lin-Win-best/pull/2). See [Actions](https://github.com/deatuamae67-crypto/Lin-Win-best/actions) for actual build results and [engineering roadmap](docs/engineering-roadmap.md) for acceptance criteria.
+The original foundation was merged in [PR #2](https://github.com/deatuamae67-crypto/Lin-Win-best/pull/2). See [Actions](https://github.com/deatuamae67-crypto/Lin-Win-best/actions) for actual build results and [engineering roadmap](docs/engineering-roadmap.md) for acceptance criteria.
 
 ## Licensing
 
@@ -41,4 +41,6 @@ Upstream components retain their respective licenses. Inclusion of a reference o
 
 ## Neutral executive development
 
-See [architecture and milestones](docs/executive-architecture.md). The independent [Rust executive prototype](kernel/executive-rs/) implements bounded handle tables and message queues; it is not yet connected to the ReactOS boot path or a hardware kernel.
+See [architecture and milestones](docs/executive-architecture.md). The independent [Rust executive prototype](kernel/executive-rs/) implements bounded handle tables and message queues; it is not yet connected to the ReactOS boot path.
+
+The [independent x64 EFI monitor](boot/uefi-rs/) boots under QEMU/OVMF and exercises the C++ HAL, memory map, RAM filesystem, scheduler selection and IPC. The [UEFI workflow](.github/workflows/executive-uefi.yml) checks live responses on three VM configurations.

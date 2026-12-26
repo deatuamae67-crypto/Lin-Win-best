@@ -1,2 +1,7 @@
 # C++ HAL linkage
-The UEFI Rust binary now builds the freestanding serial HAL as an x64 COFF object with clang++ and links it directly. Rust invokes C ABI initialization, byte output and terminal halt. Requires clang++ on PATH or LINWIN_CLANGXX. No C++ runtime, exceptions or RTTI. Compilation and execution have not been verified. This does not implement MMU, interrupt controllers or user mode.
+
+Clang builds a freestanding x64 COFF object with no red zone, exceptions,
+RTTI or C++ runtime. The Rust EFI image links it through the C ABI for
+serial I/O, CPU control and read-only hardware probes. Release links disable
+the timestamp and directory-dependent CodeView ID. The [build test](../.github/workflows/executive-uefi.yml)
+compares two clean outputs and runs the final application in QEMU.
