@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional immutable alpha/beta/rc tag; blank publishes nightly'
+        description: 'Optional immutable version tag; blank publishes nightly'
         required: false
         type: string
   schedule:
@@ -276,12 +276,18 @@ jobs:
           (cd dist && sha256sum *.iso > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
           notes="Experimental ReactOS-based images from $SOURCE_SHA. Kernel smoke tests passed; desktop, full hardware compatibility and Secure Boot are not certified."
           if [[ -n "$REQUESTED_TAG" ]]; then
-            [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]
+            [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
             if gh release view "$REQUESTED_TAG" >/dev/null 2>&1; then
               echo 'Version already published; refusing replacement' >&2
               exit 1
             fi
-            gh release create "$REQUESTED_TAG" dist/* --target "$SOURCE_SHA" --prerelease --title "LinWin $REQUESTED_TAG" --notes "$notes"
+            if gh api "repos/$GH_REPO/git/ref/tags/$REQUESTED_TAG" >/dev/null 2>&1; then
+              existing=$(gh api "repos/$GH_REPO/git/ref/tags/$REQUESTED_TAG" --jq .object.sha)
+              [[ "$existing" == "$SOURCE_SHA" ]] || { echo 'Existing tag points to another commit' >&2; exit 1; }
+            fi
+            flags=(--prerelease)
+            if [[ "$REQUESTED_TAG" != *-* ]]; then flags=(--latest=false); fi
+            gh release create "$REQUESTED_TAG" dist/* --target "$SOURCE_SHA" "${flags[@]}" --title "LinWin $REQUESTED_TAG" --notes "$notes"
           else
             tag="nightly-$(date -u +%F)-${SOURCE_SHA:0:12}"
             if ! gh release view "$tag" >/dev/null 2>&1; then
