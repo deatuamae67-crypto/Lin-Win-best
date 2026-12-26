@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: python3 -m unittest discover -s tests
       - run: |
-          for test in tests/native_text.c tests/filename.c tests/preview.c; do
+          for test in tests/native_text.c tests/filename.c tests/preview.c tests/process_sample.c; do
             cc -std=c11 -pedantic -Wall -Wextra -Werror "$test" -o text-test
             ./text-test
           done
