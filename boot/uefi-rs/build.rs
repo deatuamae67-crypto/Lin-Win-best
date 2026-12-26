@@ -13,6 +13,10 @@ fn main() {
     );
     println!("cargo:rerun-if-env-changed=LINWIN_CLANGXX");
     println!("cargo:rustc-link-arg=/timestamp:0");
+    // Exclude the directory-dependent CodeView PDB identifier from release media.
+    if env::var("PROFILE").as_deref() == Ok("release") {
+        println!("cargo:rustc-link-arg=/debug:none");
+    }
     let compiler = env::var_os("LINWIN_CLANGXX").unwrap_or_else(|| "clang++".into());
     let status = Command::new(compiler)
         .args([
