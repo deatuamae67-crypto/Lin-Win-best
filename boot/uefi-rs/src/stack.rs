@@ -106,7 +106,7 @@ pub unsafe fn enter<'a>(
             ptr::write_volatile(parent.add(index), layout.branch(depth).unwrap());
         }
         let leaf = layout.physical(TABLES - 1) as *mut u64;
-        for i in 1..=STACK_PAGES {
+        for i in 1..512 {
             ptr::write_volatile(leaf.add(i), layout.leaf(i).unwrap());
         }
     }
