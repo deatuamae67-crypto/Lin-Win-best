@@ -1,0 +1,62 @@
+name: Manage version tags
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Tag channel
+        type: choice
+        options:
+          - nightly
+          - release
+        default: nightly
+      version:
+        description: Release version (e.g. v0.0.1)
+        type: string
+        default: v0.0.1
+      publish:
+        description: Publish source-only GitHub release
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: version-tags
+  cancel-in-progress: false
+jobs:
+  tags:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          create_tag() {
+            gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$1" -f sha="$SHA"
+          }
+          if [[ "$CHANNEL" == nightly ]]; then
+            tag="nightly-$(date -u +%F)-${SHA:0:12}"
+            if ! gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+              create_tag "$tag"
+            fi
+            if gh api "repos/$repo/git/ref/tags/nightly" >/dev/null 2>&1; then
+              gh api --method PATCH "repos/$repo/git/refs/tags/nightly" -f sha="$SHA" -F force=true
+            else
+              create_tag nightly
+            fi
+          else
+            [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+            tag="$VERSION"
+            create_tag "$tag"
+          fi
+          if [[ "$PUBLISH" == true ]]; then
+            flags=()
+            if [[ "$CHANNEL" == nightly || "$tag" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$tag" --repo "$repo" --verify-tag --generate-notes --notes "Source snapshot only; bootable ISO artifacts are not validated by this workflow." "${flags[@]}"
+          fi
