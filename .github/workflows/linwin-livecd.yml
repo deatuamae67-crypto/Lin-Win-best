@@ -5,7 +5,7 @@ on:
     branches: [foundation/dual-compatibility, main]
     paths: ['.github/workflows/linwin-livecd.yml','tools/livecd-suite.cmd','tools/guest_suite_result.py','tests/test_guest_suite_result.py','tests/windows/**','tools/pe_security_gate.py','tools/live_desktop.py','tools/smoke_live_desktop.py','tests/test_live_desktop.py','native/**','crates/**']
 concurrency:
-  group: linwin-livecd-${{ github.ref }}
+  group: linwin-livecd-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -87,9 +87,9 @@ jobs:
           Copy-Item tools/livecd-suite.cmd "$dest/run-tests.cmd"
       - run: |
           $target = if ('${{ matrix.arch }}' -eq 'i386') { 'i686-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
-          rustup toolchain install 1.85.0 --profile minimal --target $target
+          rustup toolchain install 1.85.1 --profile minimal --target $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo +1.85.0 build --release --manifest-path crates/Cargo.toml --target $target -p exec-router -p hardware-profile
+          cargo +1.85.1 build --locked --release --manifest-path crates/Cargo.toml --target $target -p exec-router -p hardware-profile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $dest = "upstream/reactos/modules/livecd_extras/linwin"
           foreach ($name in @('exec-router','hardware-profile')) {
