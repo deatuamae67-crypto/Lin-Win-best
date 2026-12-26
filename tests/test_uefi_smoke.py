@@ -53,6 +53,23 @@ class MonitorTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 smoke.check_stack(reply(root, sp))
 
+    def test_terminal_exception_requires_correct_frame(self):
+        base = 0xffff800000000000
+        def reply(vector=14, address=base, error=0, task=1, rip=1048576,
+                  stack=base+17*4096-88, ist=base+22*4096-176, flags=2):
+            return (f"Probe fault vector={vector} code={error} task={task} rip={rip} "
+                    f"cr2={address} rsp={stack} ist={ist} flags={flags}").encode()
+
+        smoke.check_exception(reply(), b"g")
+        smoke.check_exception(reply(vector=6, address=0), b"u")
+        for bad in (reply(vector=6), reply(address=base+1), reply(error=1), reply(task=0),
+                    reply(rip=0), reply(stack=base), reply(ist=base+22*4096-168),
+                    reply(flags=514), reply()+b" replay", reply().replace(b"Probe", b"ERROR")):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                smoke.check_exception(bad, b"g")
+        with self.assertRaises(RuntimeError):
+            smoke.check_exception(reply(), b"u")
+
     def test_persistent_frame_round_trip(self):
         replies = {"m": "Free pages: 4097", "b": "Allocated frame: 1048576 free=4096",
                    "f": "Released frame: 1048576 free=4097"}

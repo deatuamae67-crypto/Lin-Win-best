@@ -1,8 +1,8 @@
 # Independent x64 EFI monitor
 
 This target boots the Rust Executive and freestanding C++ HAL directly from
-a FAT image. ReactOS media are built and tested separately. The nine required
-replies exercise the monitor after the firmware handoff.
+a FAT image. ReactOS media are built and tested separately. Each test boot
+requires nine interactive replies followed by one deliberate processor fault.
 
 ## Reproduce the test on Linux
 
@@ -35,6 +35,8 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `b` | Allocate a frame and report its physical address and remaining free count |
 | `f` | Release the most recently held frame and report the restored count |
 | `v` | GOP resolution and stride, or zeros with no display controller |
+| `g` | Read the lower supervisor stack guard, report vector 14 and halt |
+| `u` | Execute UD2, report vector 6 and halt |
 
 The interactive monitor also accepts `p` for PCI inventory, `d` for a
 legacy ATA read and `q` to halt. The default virtio disk is not an ATA disk.
@@ -58,19 +60,45 @@ uses separate physical frames from this same pool.
 ## Stack and paging transition
 
 The initial x64 monitor requires NX and four-level paging, with PCID and
-LA57 off and an unused PML4 slot 256. It reserves 20 physical frames after
+LA57 off and an unused PML4 slot 256. It reserves 28 physical frames after
 firmware exit. Four provide a new root, PDPT, directory and leaf table.
 Sixteen hold a 64 KiB supervisor-only writable stack with NX and one absent
-page at each end. The continuation checks its CR3, stack pointer, guard
+page at each end. Two groups of four frames back the 16 KiB emergency stacks
+with absent guard pages between and around them. The continuation checks its CR3, stack pointer, guard
 entries and both boundary mappings before starting the monitor.
 
 The old identity mappings remain in the copied root. Firmware subtrees,
 the loader's original stack containing the handoff and lower aliases of the
 new pages remain reserved. NX on the new virtual stack does not establish
-system-wide W^X. Guard entries are inspected, without deliberately faulting
-the CPU in this revision. No exception handler or task switch is implied.
+system-wide W^X.
+## Terminal exception diagnostics
+
+After switching stacks, the bootstrap CPU permanently reserves one more
+frame for the GDT, a 64-bit TSS and 32 ring-0 interrupt gates. The processor
+switches to IST1 on entry and to a separate IST2 for a double fault. Stubs
+preserve integer registers and normalize the hardware error code. Fatal
+traps report vector, error, bootstrap task, RIP, CR2, saved RSP, frame
+address and flags on COM1. Only a page fault gives CR2 diagnostic meaning.
+The monitor has a single bootstrap task. It does not resume a faulting
+instruction, handle IRQs or save a resumable SIMD context.
+
+The two VGA guests issue `g` and the headless guest issues `u` after the
+other replies. The guest checks the exact faulting instruction, CS and
+stack bounds. The host checks the vector, task, error, flags, saved RSP,
+exact frame position and page fault address. An unexpected trap produces
+`ERROR exception` and fails the run. Both commands deliberately halt the
+guest. Double-fault delivery has not been exercised.
 
 ## Evidence and limits
+
+Two builds of `0277811` produced the same EFI SHA-256
+`f7df798aa1c8809f6b57d4a00140e4812f59991d9cfee7888f65a88e5f1a7152`.
+All 88 Executive tests passed in both profiles and nine host checks passed.
+QEMU 10.0.13 delivered vectors 14, 6 and 14 in the 256, 512 and 1024 MiB
+boots respectively. All three used IST1 frame address 18446603336221286224.
+The two guard reads reported CR2 = 18446603336221196288.
+
+### Earlier nine-command baseline
 
 Two clean builds of `8d4e44a` produced EFI SHA-256
 `c59c0575bb10f5444fe39f0a57ace28dac5b19c2acdaf8578c17c06f89f493bd`.

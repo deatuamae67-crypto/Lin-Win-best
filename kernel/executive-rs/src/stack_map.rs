@@ -8,7 +8,13 @@ pub const BASE: u64 = 0xffff_8000_0000_0000;
 pub const BOTTOM: u64 = BASE + PAGE_SIZE;
 pub const TOP: u64 = BOTTOM + STACK_PAGES as u64 * PAGE_SIZE;
 pub const TABLES: usize = 4;
-pub const FRAME_COUNT: usize = TABLES + STACK_PAGES;
+pub const IST_PAGES: usize = 4;
+pub const IST_BYTES: u64 = IST_PAGES as u64 * PAGE_SIZE;
+const IST1_SLOT: usize = STACK_PAGES + 2;
+const IST2_SLOT: usize = IST1_SLOT + IST_PAGES + 1;
+pub const IST1_TOP: u64 = BASE + IST1_SLOT as u64 * PAGE_SIZE + IST_BYTES;
+pub const IST2_TOP: u64 = BASE + IST2_SLOT as u64 * PAGE_SIZE + IST_BYTES;
+pub const FRAME_COUNT: usize = TABLES + STACK_PAGES + 2 * IST_PAGES;
 const NX: u64 = 1 << 63;
 
 pub struct StackLayout {
@@ -17,7 +23,7 @@ pub struct StackLayout {
 
 impl StackLayout {
     /// The new root is a copy, never mutate the original page hierarchy.
-    /// Guard slots 0 and STACK_PAGES+1 in the new leaf table are absent.
+    /// Each stack has an unmapped page below and above it.
     pub fn reserve<const N: usize>(pool: &mut Frames<'_, N>, old_slot: u64) -> Result<Self, Error> {
         if old_slot != 0 {
             return Err(Error::Denied);
@@ -60,11 +66,16 @@ impl StackLayout {
         if slot >= 512 {
             return Err(Error::Invalid);
         }
-        if (1..=STACK_PAGES).contains(&slot) {
-            page_entry(self.frames[TABLES + slot - 1], true, false, false)
+        let offset = if (1..=STACK_PAGES).contains(&slot) {
+            slot - 1
+        } else if (IST1_SLOT..IST1_SLOT + IST_PAGES).contains(&slot) {
+            STACK_PAGES + (slot - IST1_SLOT)
+        } else if (IST2_SLOT..IST2_SLOT + IST_PAGES).contains(&slot) {
+            STACK_PAGES + IST_PAGES + (slot - IST2_SLOT)
         } else {
-            Ok(0)
-        }
+            return Ok(0);
+        };
+        page_entry(self.frames[TABLES + offset], true, false, false)
     }
 
     pub fn live(&self, root: u64, sp: u64, lower: u64, upper: u64, first: u64, last: u64) -> bool {
@@ -75,7 +86,7 @@ impl StackLayout {
             && lower == 0
             && upper == 0
             && first & !ad == (self.frames[TABLES] | NX | 3)
-            && last & !ad == (self.frames[FRAME_COUNT - 1] | NX | 3)
+            && last & !ad == (self.frames[TABLES + STACK_PAGES - 1] | NX | 3)
     }
 }
 
@@ -131,10 +142,35 @@ mod tests {
     }
 
     #[test]
+    fn emergency_stacks_are_distinct_guarded_and_supervisor_nx() {
+        let mut bits = [0; 8];
+        let mut pool = Frames::<1>::from_uefi(&map(0x100000, 64), 40, &[], &mut bits).unwrap();
+        let layout = StackLayout::reserve(&mut pool, 0).unwrap();
+        let mut next = TABLES;
+        for slot in 0..512 {
+            let entry = layout.leaf(slot).unwrap();
+            let addr = BASE + (slot as u64) * PAGE_SIZE;
+            if (BOTTOM..TOP).contains(&addr)
+                || (IST1_TOP - IST_BYTES..IST1_TOP).contains(&addr)
+                || (IST2_TOP - IST_BYTES..IST2_TOP).contains(&addr)
+            {
+                assert_eq!(entry, layout.physical(next) | NX | 3);
+                next += 1;
+            } else {
+                assert_eq!(entry, 0);
+            }
+        }
+        assert_eq!(next, FRAME_COUNT);
+        for guard in [BASE, TOP, IST1_TOP, IST2_TOP] {
+            assert_eq!(layout.leaf(((guard - BASE) / PAGE_SIZE) as usize), Ok(0));
+        }
+    }
+
+    #[test]
     fn rejected_layouts_do_not_leak_frames() {
         for (base, count, slot) in [
             (0x100000, 64, 1),
-            (0x100000, 19, 0),
+            (0x100000, FRAME_COUNT as u64 - 1, 0),
             ((1 << 47) - 4096, 64, 0),
         ] {
             let mut bits = [0; 8];
