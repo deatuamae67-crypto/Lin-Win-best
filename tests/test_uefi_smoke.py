@@ -56,7 +56,7 @@ class MonitorTests(unittest.TestCase):
     def test_terminal_exception_requires_correct_frame(self):
         base = 0xffff800000000000
         def reply(vector=14, address=base, error=0, task=1, rip=1048576,
-                  stack=base+17*4096-88, ist=base+22*4096-176, flags=2):
+                  stack=base+17*4096-88, ist=base+22*4096-176, flags=514):
             return (f"Probe fault vector={vector} code={error} task={task} rip={rip} "
                     f"cr2={address} rsp={stack} ist={ist} flags={flags}").encode()
 
@@ -64,11 +64,25 @@ class MonitorTests(unittest.TestCase):
         smoke.check_exception(reply(vector=6, address=0), b"u")
         for bad in (reply(vector=6), reply(address=base+1), reply(error=1), reply(task=0),
                     reply(rip=0), reply(stack=base), reply(ist=base+22*4096-168),
-                    reply(flags=514), reply()+b" replay", reply().replace(b"Probe", b"ERROR")):
+                    reply(flags=2), reply()+b" replay", reply().replace(b"Probe", b"ERROR")):
             with self.subTest(bad=bad), self.assertRaises(RuntimeError):
                 smoke.check_exception(bad, b"g")
         with self.assertRaises(RuntimeError):
             smoke.check_exception(reply(), b"u")
+
+    def test_uart_timeout_needs_delivered_ticks(self):
+        replies = {"i": "UART TX start=40 end=40 ready",
+                   "j": "UART RX start=41 end=44 timeout"}
+        smoke.check_clock(replies)
+        for key, bad in [("i", "UART TX start=0 end=0 ready"),
+                         ("i", "UART TX start=38 end=41 ready"),
+                         ("i", "UART TX start=43 end=43 ready"),
+                         ("j", "UART RX start=41 end=43 timeout"),
+                         ("j", "UART RX start=41 end=44 poll-limit"),
+                         ("j", "UART RX start=41 end=41 timeout"),
+                         ("j", "UART RX start=41 end=18446744073709551616 timeout")]:
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                smoke.check_clock({**replies, key: bad})
 
     def test_permission_faults_are_bound_to_actual_targets(self):
         base = 0xffff800000000000
@@ -83,7 +97,7 @@ class MonitorTests(unittest.TestCase):
         for command, addr in targets.items():
             code = 3 if command == b"w" else 17
             good = (f"Probe fault vector=14 code={code} task=1 rip={addr} cr2={addr} "
-                    f"rsp={base+8192} ist={base+22*4096-176} flags=2")
+                    f"rsp={base+8192} ist={base+22*4096-176} flags=514")
             smoke.check_exception(good.encode(), command, targets)
             for field, wrong in [(f"code={code}", "code=0"), ("vector=14", "vector=6"),
                                  (f"rip={addr}", "rip=1"), (f"cr2={addr}", "cr2=1")]:
