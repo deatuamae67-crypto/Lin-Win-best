@@ -63,12 +63,14 @@ uses separate physical frames from this same pool.
 ## Stack and paging transition
 
 The initial x64 monitor requires NX and four-level paging, with PCID and
-LA57 off and an unused PML4 slot 256. It reserves 29 physical frames plus the pages for the rebuilt low
+LA57 off and an unused PML4 slot 256. It reserves 45 physical frames plus the pages for the rebuilt low
 identity map after firmware exit. Four provide a new root, PDPT, directory and leaf table.
 Sixteen hold a 64 KiB supervisor-only writable stack with NX and one absent
 page at each end. Two groups of four frames back the 16 KiB emergency stacks
 with absent guard pages between and around them. One frame backs the data
-alias probe. The continuation checks its CR3, stack pointer, guard
+alias probe. Sixteen more frames provide two separate 32 KiB supervisor NX
+task stacks, each bounded by absent pages. The continuation checks its CR3,
+stack pointer, guard
 entries and both boundary mappings before starting the monitor.
 
 ## Supervisor write and execute protection
