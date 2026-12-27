@@ -24,6 +24,7 @@ START = (
     rb"INFO IPC initialized",
     rb"INFO executive monitor ready; press \? for commands",
 )
+TARGETS = rb"Protection targets: write=([0-9]+) high=([0-9]+) low=([0-9]+)"
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
     (b"m", rb"Free pages: [1-9][0-9]*"),
@@ -33,6 +34,7 @@ DIALOG = (
     (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
+    (b"t", TARGETS),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
 
@@ -87,22 +89,37 @@ def check_stack(reply):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
-def check_exception(reply, command):
-    m = re.fullmatch(rb"Probe fault vector=([0-9]+) code=0 task=1 rip=([0-9]+) "
+def check_targets(reply):
+    match = re.fullmatch(TARGETS, reply)
+    if not match:
+        raise RuntimeError("Missing permission probe addresses")
+    code, high, low = map(int, match.groups())
+    if not (0 < code < 1 << 47 and high == 0xffff800000000000 + 28 * 4096
+            and 1024**2 <= low < 1 << 47 and low % 4096 == 0
+            and code // 4096 != low // 4096):
+        raise RuntimeError("Invalid permission probe addresses")
+    return {b"w": code, b"x": high, b"y": low}
+
+
+def check_exception(reply, command, targets=None):
+    m = re.fullmatch(rb"Probe fault vector=([0-9]+) code=([0-9]+) task=1 rip=([0-9]+) "
                      rb"cr2=([0-9]+) rsp=([0-9]+) ist=([0-9]+) flags=([0-9]+)", reply)
-    if not m or command not in (b"g", b"u"):
+    if not m or command not in (b"g", b"u", b"w", b"x", b"y"):
         raise RuntimeError("Missing or unexpected processor exception")
-    vector, rip, cr2, rsp, ist, flags = map(int, m.groups())
+    vector, code, rip, cr2, rsp, ist, flags = map(int, m.groups())
     base = 0xffff800000000000
-    # CR2 is meaningful only on a page fault. Both stubs leave 22 quadwords
-    # below the aligned IST1 top, including a real or synthesized error code.
-    if (vector != (14 if command == b"g" else 6)
-            or (command == b"g" and cr2 != base)
-            or not 0 < rip < 1 << 47
+    if (vector != (6 if command == b"u" else 14)
             or not base + 4096 <= rsp < base + 17 * 4096
             or ist != base + 22 * 4096 - 22 * 8
             or flags & 0x202 != 0x002):
         raise RuntimeError("Incorrect exception vector, flags or saved context")
+    if command in (b"g", b"u"):
+        # CR2 is unspecified for invalid opcodes.
+        if code or not 0 < rip < 1 << 47 or (command == b"g" and cr2 != base):
+            raise RuntimeError("Incorrect guard or opcode fault")
+    elif (code != (3 if command == b"w" else 17)
+          or not targets or targets.get(command) != cr2 or rip != cr2):
+        raise RuntimeError("Protection fault at wrong instruction or address")
 
 
 def check_frames(replies):
@@ -114,7 +131,7 @@ def check_frames(replies):
         raise RuntimeError("Physical frame accounting mismatch")
 
 
-def interact(vm, serial, headless, timeout=90):
+def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
     # Read a fresh pipe, never a saved log. Do not send the next command
     # until the previous command has produced its complete response.
     pending = bytearray()
@@ -163,18 +180,19 @@ def interact(vm, serial, headless, timeout=90):
         check_frames(replies)
         if pending or selector.select(0):
             raise RuntimeError("Unsolicited output before fault probe")
-        command = b"u" if headless else b"g"
+        targets = check_targets(replies["t"].encode())
+        command = fault
         vm.stdin.write(command)
         vm.stdin.flush()
         reply = read_line()
-        check_exception(reply, command)
+        check_exception(reply, command, targets)
         replies[command.decode()] = reply.decode()
         if pending or selector.select(0.2) or vm.poll() is not None:
             raise RuntimeError("Unexpected output or exit after final reply")
         return replies
 
 
-def boot(disk, code, seed, out, ram, headless):
+def boot(disk, code, seed, out, ram, headless, fault):
     out.mkdir()
     with tempfile.TemporaryDirectory() as temp:
         nvram = Path(temp) / "vars.fd"
@@ -193,7 +211,7 @@ def boot(disk, code, seed, out, ram, headless):
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=err, bufsize=0) as vm:
                 try:
-                    replies = interact(vm, log, headless)
+                    replies = interact(vm, log, headless, fault=fault)
                 finally:
                     if vm.poll() is None:
                         vm.terminate()
@@ -222,8 +240,11 @@ def main():
                                                text=True).splitlines()[0],
               "machine": "q35/tcg", "vcpus": 1, "boots": []}
     try:
-        for i, (ram, headless) in enumerate([(256, False), (512, True), (1024, False)], 1):
-            evidence = boot(disk, args.code, args.vars, args.out / f"boot-{i}", ram, headless)
+        cases = [(256, False, b"g"), (512, True, b"u"), (1024, False, b"g"),
+                 (256, True, b"w"), (512, False, b"x"), (512, False, b"y")]
+        for i, (ram, headless, fault) in enumerate(cases, 1):
+            evidence = boot(disk, args.code, args.vars, args.out / f"boot-{i}",
+                            ram, headless, fault)
             report["boots"].append(evidence)
             print(evidence, flush=True)
         if digest(disk) != report["image_sha256"]:
