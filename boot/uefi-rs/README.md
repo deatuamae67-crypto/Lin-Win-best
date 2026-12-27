@@ -1,13 +1,13 @@
 # Independent x64 EFI monitor
 
 This target boots the Rust Executive and freestanding C++ HAL directly from
-a FAT image. ReactOS media are built and tested separately. Each test boot
+a FAT image or a UEFI optical disc. ReactOS media are built and tested separately. Each test boot
 requires the interactive replies below followed by one deliberate processor fault.
 
 ## Reproduce the test on Linux
 
 Install Python 3.11+, Rust 1.85.1, Clang with a Windows x64 backend, QEMU,
-OVMF, dosfstools and mtools. See the [CI recipe](../../.github/workflows/executive-uefi.yml)
+OVMF, dosfstools, mtools and xorriso. See the [CI recipe](../../.github/workflows/executive-uefi.yml)
 for the host packages and clean-build comparison. Run from the repository root.
 
 ```sh
@@ -16,7 +16,7 @@ cargo +1.85.1 test --manifest-path kernel/executive-rs/Cargo.toml
 cargo +1.85.1 test --manifest-path kernel/executive-rs/Cargo.toml --release
 cc -std=c11 -c tests/boot_abi.c -o /tmp/boot_abi.o
 cargo +1.85.1 build --manifest-path boot/uefi-rs/Cargo.toml --target x86_64-unknown-uefi --release
-python3 tools/uefi_smoke.py boot/uefi-rs/target/x86_64-unknown-uefi/release/linwin-uefi.efi results-efi
+python3 tools/uefi_smoke.py boot/uefi-rs/target/x86_64-unknown-uefi/release/linwin-uefi.efi results-efi --iso
 ```
 
 Set `LINWIN_CLANGXX` for a versioned compiler. Use `--code` and `--vars` to
@@ -50,6 +50,47 @@ copy and an ephemeral disk overlay. Networking is disabled.
 
 The interactive monitor also accepts `p` for PCI inventory, `d` for a
 legacy ATA read and `q` to halt. The default virtio disk is not an ATA disk.
+
+## Boot the optical image
+
+The [Executive workflow](../../.github/workflows/executive-uefi.yml) provides
+a `linwin-executive-iso-x64-*` artifact with `linwin-executive-x64.iso` and
+its SHA-256 file. Extract both files into a new directory. A local build
+with `--iso` also puts both in the output directory. Without this option,
+the six VirtIO tests need no optical mastering tool.
+
+For an interactive QEMU session on Linux, open that directory and run the
+following commands. The guest has a dedicated copy of the variable store,
+a read-only CD drive, VGA, a PS/2 keyboard and COM1.
+
+```sh
+(
+  set -eu
+  sha256sum --check linwin-executive-x64.iso.sha256
+  vars=$(mktemp)
+  trap 'rm -f -- "$vars"' EXIT
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
+  qemu-system-x86_64 -machine q35 -accel tcg -m 256 -smp 1 -nodefaults \
+    -no-reboot -nic none -monitor none -serial stdio -device VGA \
+    -drive if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive "if=pflash,unit=1,format=raw,file=$vars" \
+    -drive if=none,id=lwcd,media=cdrom,format=raw,readonly=on,file=linwin-executive-x64.iso \
+    -device ide-cd,drive=lwcd,bootindex=1 -boot strict=on
+)
+```
+
+Type `MEM` and press Enter in the guest window. The runner independently
+checks the El Torito record, UEFI catalog checksum, load extent and all
+embedded FAT bytes. It compares the EFI payload inside the 8 MiB FAT image
+with the input binary. Both optical runs attach only the CD, use separate
+firmware variable stores, exercise user mode and IPC and require the expected
+terminal exception. The ISO digest is checked again after the boots and
+after export. The diagnostic artifact includes `ovmf/report.json`,
+`ovmf/cd-video/console.ppm` and both CD transcripts.
+
+The image targets x64 UEFI virtual machines. It has no BIOS boot entry,
+installer, persistence, signed Secure Boot chain or NT desktop.
+Public desktop tags remain tied to the separate pair of LiveCD images.
 
 ## Using the keyboard and screen
 
@@ -159,6 +200,18 @@ operational legacy timer gets a warning and polled serial interaction.
 The automated boot check rejects that fallback.
 
 ## Evidence and limits
+
+### Optical boot baseline
+
+Source `5534445` passed the 118 Rust tests per profile, 17 Python tests,
+the C ABI check, two equal EFI builds and all eight QEMU 10.0.13 boots.
+The graphical CD guest reported 53147 free pages at 1280×800. The headless
+CD guest reported 118720. Both returned all pages after 16 IPC cycles.
+Separate builds with the same EFI, mtools 4.0.48, dosfstools 4.2 and
+xorriso 1.5.6 produced ISO SHA-256
+`cd6dcac1a3631ca58178194029a2f22230984c13fd9fef8ff6a8e6efca562990`.
+Use the included checksum for the actual download. Other toolchains may
+produce different bytes.
 
 ### Keyboard and console
 
