@@ -325,3 +325,5 @@ pub mod elf_string;
 pub mod pe_thunk;
 
 pub mod user_stack;
+
+pub mod heap;
