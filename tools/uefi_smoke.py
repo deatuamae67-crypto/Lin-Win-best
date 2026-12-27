@@ -19,6 +19,7 @@ START = (
     rb"INFO private CR3 and guarded NX stack active",
     rb"INFO supervisor W\^X and CR0.WP active",
     rb"INFO GDT TSS and exception gates active",
+    rb"INFO PIT IRQ0 active at 100 Hz",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
@@ -26,6 +27,10 @@ START = (
     rb"INFO executive monitor ready; press \? for commands",
 )
 TARGETS = rb"Protection targets: write=([0-9]+) high=([0-9]+) low=([0-9]+)"
+USER_RESULT = (rb"User CPL3 write=Ring3 rejected=3 exit=7 fault=14/4 protected=14/5 "
+               rb"resumed=Ring3 free=([0-9]+)/([0-9]+)")
+IPC_RESULT = (rb"IPC CPL3 cycles=16 sender=8 receiver=9 data=PINGPONG "
+              rb"free=([0-9]+)/([0-9]+)")
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
     (b"m", rb"Free pages: [1-9][0-9]*"),
@@ -36,7 +41,11 @@ DIALOG = (
     (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
+    (b"i", rb"UART TX start=([0-9]+) end=([0-9]+) ready"),
+    (b"j", rb"UART RX start=([0-9]+) end=([0-9]+) timeout"),
     (b"t", TARGETS),
+    (b"z", USER_RESULT),
+    (b"n", IPC_RESULT),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
 
@@ -91,6 +100,46 @@ def check_stack(reply):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
+def check_ipc(line, free):
+    match = re.fullmatch(IPC_RESULT, line)
+    if not match or free < 5 or tuple(map(int, match.groups())) != (free, free):
+        raise RuntimeError("Incorrect process message exchange or frame leak")
+
+
+def check_user(line, free):
+    match = re.fullmatch(USER_RESULT, line)
+    if not match or free < 5 or tuple(map(int, match.groups())) != (free, free):
+        raise RuntimeError("Missing user execution, fault isolation or page reclamation")
+
+
+def check_preemption(line):
+    m = re.fullmatch(rb"Preempt irq=10000 slices=4950,5050 progress=([0-9]+),([0-9]+) "
+                     rb"advances=([0-9]+),([0-9]+) wake=301 GPR\+XMM ok", line)
+    if not m:
+        raise RuntimeError(f"Missing IRQ preemption evidence: {line[:240]!r}")
+    a, b, na, nb = map(int, m.groups())
+    for count, advances, total in ((a, na, 4950), (b, nb, 5050)):
+        if not (total // 2 < advances <= total and advances <= count < 1 << 64):
+            raise RuntimeError("Insufficient independent task progress")
+
+
+def check_clock(replies):
+    # Send no other input while the guest samples RX. A spin budget being
+    # exhausted without any IRQs is a separate failure, never a clock tick.
+    def sample(key):
+        pattern = dict(DIALOG)[key.encode()]
+        match = re.fullmatch(pattern, replies[key].encode())
+        if not match:
+            raise RuntimeError("Missing or incorrect UART deadline result")
+        return tuple(map(int, match.groups()))
+
+    tx, sent = sample("i")
+    rx, expired = sample("j")
+    if not (3 <= tx <= sent <= rx < expired < 1 << 64
+            and sent - tx < 3 and expired - rx >= 3):
+        raise RuntimeError("Non-monotonic interrupt counter or early timeout")
+
+
 def check_targets(reply):
     match = re.fullmatch(TARGETS, reply)
     if not match:
@@ -113,7 +162,7 @@ def check_exception(reply, command, targets=None):
     if (vector != (6 if command == b"u" else 14)
             or not base + 4096 <= rsp < base + 17 * 4096
             or ist != base + 22 * 4096 - 22 * 8
-            or flags & 0x202 != 0x002):
+            or flags & 0x202 != 0x202):
         raise RuntimeError("Incorrect exception vector, flags or saved context")
     if command in (b"g", b"u"):
         # CR2 is unspecified for invalid opcodes.
@@ -178,7 +227,32 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        free = int(replies["m"].split()[-1])
+        check_user(replies["z"].encode(), free)
+        check_ipc(replies["n"].encode(), free)
+        if fault == b"u":
+            # Use one headless boot for the extended test. Prove we returned
+            # to the same monitor and can still select the initial task.
+            for key in (b"k", b"s", b"z", b"n"):
+                if pending or selector.select(0):
+                    raise RuntimeError("Unsolicited context-switch response")
+                vm.stdin.write(key)
+                vm.stdin.flush()
+                line = read_line()
+                if key == b"k":
+                    check_preemption(line)
+                    replies["k"] = line.decode()
+                elif key == b"z":
+                    check_user(line, free)
+                    replies["user_after_preemption"] = line.decode()
+                elif key == b"n":
+                    check_ipc(line, free)
+                    replies["ipc_after_preemption"] = line.decode()
+                else:
+                    check_line(line, dict(DIALOG)[b"s"], headless)
+                    replies["after_preemption"] = line.decode()
         check_stack(replies["r"])
+        check_clock(replies)
         check_frames(replies)
         if pending or selector.select(0):
             raise RuntimeError("Unsolicited output before fault probe")
