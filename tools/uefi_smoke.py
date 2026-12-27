@@ -1,6 +1,6 @@
 """Build disposable FAT media and exercise the independent x64 monitor under OVMF."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -232,7 +232,7 @@ def check_frames(replies):
         raise RuntimeError("Physical frame accounting mismatch")
 
 
-def check_screen(path, memory):
+def screen_pages(path):
     # QEMU writes a binary PPM. Require the accent bar, prompt and actual
     # glyphs in the output region, not just a successful QMP command.
     with path.open("rb") as f:
@@ -269,25 +269,41 @@ def check_screen(path, memory):
         "7": (31,1,2,4,8,8,8), "8": (14,17,17,14,17,17,14),
         "9": (14,17,17,15,1,1,14),
     }
-    check_line(memory, dict(DIALOG)[b"m"], False)
-    expected = memory.decode("ascii").upper() + " "
     ink, bg = bytes.fromhex("e3ecfd"), bytes.fromhex("0b1322")
+    letters = {bits: letter for letter, bits in font.items()}
 
-    def matches(top):
-        for index, letter in enumerate(expected):
-            for dy, bits in enumerate(font[letter]):
-                for dx in range(5):
-                    x = (12 + index*6 + dx) * scale
-                    color = ink if bits & (16 >> dx) else bg
-                    if sample(x, (top+dy)*scale) != color:
-                        return False
-        return True
+    def letter_at(top, index):
+        rows = []
+        for dy in range(7):
+            bits = 0
+            for dx in range(5):
+                x = (12 + index*6 + dx) * scale
+                color = sample(x, (top+dy)*scale)
+                if color not in (ink, bg):
+                    return "?"
+                bits = (bits << 1) | (color == ink)
+            rows.append(bits)
+        return letters.get(tuple(rows), "?")
 
-    if not any(matches(46 + row*11) for row in range(min(52, (height//scale-74)//11))):
+    for row in range(min(52, (height//scale-74)//11)):
+        top = 46 + row*11
+        if letter_at(top, 0) != "F":
+            continue
+        line = "".join(letter_at(top, i) for i in range(32))
+        match = re.fullmatch(r"FREE PAGES: ([1-9][0-9]*) +", line)
+        if match:
+            return int(match[1])
+    return None
+
+
+def check_screen(path, memory):
+    check_line(memory, dict(DIALOG)[b"m"], False)
+    if screen_pages(path) != int(memory.split()[-1]):
         raise RuntimeError("Visible free page count does not match the serial reply")
 
 
-def test_keyboard(sock, path, read_line, vm):
+@contextmanager
+def qmp(sock):
     with sock:
         sock.settimeout(5)
         with sock.makefile("rb") as feed:
@@ -312,25 +328,72 @@ def test_keyboard(sock, path, read_line, vm):
             if "QMP" not in receive():
                 raise RuntimeError("Missing QMP greeting")
             command("qmp_capabilities")
-            # Hold M for two make codes. Backspace removes the repeat, then
-            # E M and Enter must dispatch MEM. No serial command is sent here.
-            strokes = [("m", True), ("m", True), ("m", False)]
-            strokes += [(key, down) for key in ("backspace", "e", "m", "ret")
-                        for down in (True, False)]
+            yield command
+
+
+def keyboard_only(sock, path, ram):
+    """Prove MEM, CLEAR, MEM via pixels alone with the emulated UART absent."""
+    deadline = time.monotonic() + 60
+    with qmp(sock) as command:
+        def wait_screen(filled):
+            while time.monotonic() < deadline:
+                command("screendump", filename=str(path.resolve()))
+                try:
+                    pages = screen_pages(path)
+                except (RuntimeError, ValueError):
+                    # Firmware splash, mode switch or partially drawn prompt.
+                    pass
+                else:
+                    if filled == (pages is not None):
+                        return pages
+                time.sleep(0.15)
+            raise TimeoutError("No matching display response from the keyboard-only guest")
+
+        def submit(word):
             events = [{"type": "key", "data": {"down": down,
-                       "key": {"type": "qcode", "data": key}}} for key, down in strokes]
+                       "key": {"type": "qcode", "data": key}}}
+                      for key in (*word, "ret") for down in (True, False)]
             command("input-send-event", events=events)
-            memory = read_line()
-            check_line(memory, dict(DIALOG)[b"m"], False)
-            vm.stdin.write(b"o")
-            vm.stdin.flush()
-            counts = read_line()
-            if counts != b"PS2 down=5 up=5 repeat=1 lost=0":
-                raise RuntimeError(f"Unexpected keyboard evidence: {counts!r}")
-            command("screendump", filename=str(path.resolve()))
-            check_screen(path, memory)
-            return {"keyboard_memory": memory.decode(), "keys": counts.decode(),
-                    "screen_sha256": digest(path)}
+
+        wait_screen(False)
+        submit("mem")
+        pages = wait_screen(True)
+        if pages >= ram * 256:
+            raise RuntimeError("More free pages than available RAM")
+        first = digest(path)
+        path.rename(path.with_name("first.ppm"))
+        submit("clear")
+        wait_screen(False)
+        path.rename(path.with_name("cleared.ppm"))
+        submit("mem")
+        if wait_screen(True) != pages:
+            raise RuntimeError("Free page count changed after CLEAR")
+        return {"free_pages": pages, "first_sha256": first,
+                "cleared_sha256": digest(path.with_name("cleared.ppm")),
+                "screen_sha256": digest(path)}
+
+
+def test_keyboard(sock, path, read_line, vm):
+    with qmp(sock) as command:
+        # Hold M for two make codes. Backspace removes the repeat, then
+        # E M and Enter must dispatch MEM. No serial command is sent here.
+        strokes = [("m", True), ("m", True), ("m", False)]
+        strokes += [(key, down) for key in ("backspace", "e", "m", "ret")
+                    for down in (True, False)]
+        events = [{"type": "key", "data": {"down": down,
+                   "key": {"type": "qcode", "data": key}}} for key, down in strokes]
+        command("input-send-event", events=events)
+        memory = read_line()
+        check_line(memory, dict(DIALOG)[b"m"], False)
+        vm.stdin.write(b"o")
+        vm.stdin.flush()
+        counts = read_line()
+        if counts != b"PS2 down=5 up=5 repeat=1 lost=0":
+            raise RuntimeError(f"Unexpected keyboard evidence: {counts!r}")
+        command("screendump", filename=str(path.resolve()))
+        check_screen(path, memory)
+        return {"keyboard_memory": memory.decode(), "keys": counts.decode(),
+                "screen_sha256": digest(path)}
 
 
 def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
@@ -425,14 +488,17 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
         return replies
 
 
-def boot(disk, code, seed, out, ram, headless, fault, *, optical=False):
+def boot(disk, code, seed, out, ram, headless, fault, *, optical=False, uart=True):
+    if not uart and (headless or fault is not None):
+        raise ValueError("A keyboard-only guest requires VGA and no serial fault command")
     out.mkdir()
     with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
         nvram = Path(temp) / "vars.fd"
         shutil.copyfile(seed, nvram)
         args = ["qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
                 "-m", str(ram), "-smp", "1", "-nodefaults", "-nic", "none",
-                "-no-reboot", "-display", "none", "-monitor", "none", "-serial", "stdio",
+                "-no-reboot", "-display", "none", "-monitor", "none",
+                "-serial", "stdio" if uart else "none",
                 "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
                 "-drive", f"if=pflash,unit=1,format=raw,file={nvram}"]
         if optical:
@@ -445,7 +511,7 @@ def boot(disk, code, seed, out, ram, headless, fault, *, optical=False):
         inherited = ()
         if not headless:
             args += ["-device", "VGA"]
-            if fault == b"g":
+            if not uart or fault == b"g":
                 # Use a private, already connected pair. No listening socket,
                 # filesystem path or network access is required.
                 control, guest = socket.socketpair()
@@ -463,7 +529,12 @@ def boot(disk, code, seed, out, ram, headless, fault, *, optical=False):
                 if console:
                     guest.close()
                 try:
-                    replies = interact(vm, log, headless, fault=fault, console=console)
+                    if uart:
+                        replies = interact(vm, log, headless, fault=fault, console=console)
+                    else:
+                        replies = keyboard_only(*console, ram)
+                        if vm.poll() is not None:
+                            raise RuntimeError("Keyboard-only guest exited")
                 finally:
                     if vm.poll() is None:
                         vm.terminate()
@@ -472,8 +543,8 @@ def boot(disk, code, seed, out, ram, headless, fault, *, optical=False):
                         except subprocess.TimeoutExpired:
                             vm.kill()
                             vm.wait()
-    return {"ram_mib": ram, "video": not headless, "responses": replies,
-            "serial_sha256": digest(out / "serial.log")}
+    return {"ram_mib": ram, "video": not headless, "uart": uart, "responses": replies,
+            "serial_sha256": digest(out / "serial.log") if uart else None}
 
 
 def test_optical(args, report):
@@ -488,6 +559,8 @@ def test_optical(args, report):
             out = args.out / ("cd-serial" if headless else "cd-video")
             results.append(boot(image, args.code, args.vars, out, ram, headless,
                                 fault, optical=True))
+        results.append(boot(image, args.code, args.vars, args.out / "cd-keyboard",
+                            256, False, None, optical=True, uart=False))
         if digest(image) != before or digest(args.efi) != report["efi_sha256"]:
             raise RuntimeError("ISO or EFI changed during boot tests")
         # Only the tested bytes go in the result directory.

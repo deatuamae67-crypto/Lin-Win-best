@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools import uefi_smoke as smoke
 
@@ -175,6 +176,17 @@ class MonitorTests(unittest.TestCase):
                 screen.write_bytes(data)
                 with self.assertRaises(RuntimeError):
                     smoke.check_screen(screen, b"Free pages: 52173")
+
+    def test_incomplete_or_extra_digits_cannot_match(self):
+        for pages in (None, 5314, 53148, 531470):
+            with patch.object(smoke, "screen_pages", return_value=pages):
+                with self.assertRaises(RuntimeError):
+                    smoke.check_screen(None, b"Free pages: 53147")
+
+    def test_no_blind_boot_or_unobservable_fault(self):
+        for headless, fault in ((True, None), (False, b"g")):
+            with self.assertRaises(ValueError):
+                smoke.boot(None, None, None, None, 256, headless, fault, uart=False)
 
     def test_optical_catalog_must_reference_the_exact_verified_esp(self):
         with tempfile.TemporaryDirectory() as root:
