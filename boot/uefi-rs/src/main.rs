@@ -2,6 +2,7 @@
 #![no_main]
 mod clock;
 mod preempt;
+mod user;
 mod exceptions;
 mod protect;
 mod stack;
@@ -437,6 +438,7 @@ fn monitor(
     root: u64,
     sp: u64,
     probe_alias: u64,
+    text: linwin_executive::wx::Text,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     // SAFETY: single-CPU entry from the validated private stack with IF clear.
@@ -478,7 +480,7 @@ fn monitor(
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -523,6 +525,7 @@ fn monitor(
  103=>exceptions::probe_guard(),
  117=>exceptions::probe_opcode(),
  107=>preempt::exercise(),
+ 122=>user::exercise(pool,text),
  105=>clock::sample(false),
  106=>clock::sample(true),
  116=>exceptions::targets(),
