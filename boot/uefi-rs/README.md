@@ -79,14 +79,20 @@ a read-only CD drive, VGA, a PS/2 keyboard and COM1.
 )
 ```
 
-Type `MEM` and press Enter in the guest window. The runner independently
+Type `MEM` and press Enter in the guest window. To try the graphical-only
+configuration, replace `-serial stdio` with `-serial none` and leave VGA enabled.
+The header should show `PS/2 ONLY`.
+
+The runner independently
 checks the El Torito record, UEFI catalog checksum, load extent and all
 embedded FAT bytes. It compares the EFI payload inside the 8 MiB FAT image
-with the input binary. Both optical runs attach only the CD, use separate
-firmware variable stores, exercise user mode and IPC and require the expected
-terminal exception. The ISO digest is checked again after the boots and
+with the input binary. All three optical runs attach only the CD and use separate
+firmware variable stores. The two COM1 runs exercise user mode and IPC and
+require the expected terminal exception. The graphical run without a UART
+requires a visible reply, a cleared screen and a fresh matching reply. The ISO digest is checked again after the boots and
 after export. The diagnostic artifact includes `ovmf/report.json`,
-`ovmf/cd-video/console.ppm` and both CD transcripts.
+`ovmf/cd-video/console.ppm`, both CD serial transcripts and the three
+keyboard-only screen captures in `ovmf/cd-keyboard/`.
 
 The image targets x64 UEFI virtual machines. It has no BIOS boot entry,
 installer, persistence, signed Secure Boot chain or NT desktop.
@@ -200,6 +206,21 @@ operational legacy timer gets a warning and polled serial interaction.
 The automated boot check rejects that fallback.
 
 ## Evidence and limits
+
+### CD boot without COM1
+
+At `63231af` the guest read an unmapped UART line status as pending input.
+The framebuffer did not change after typing MEM with `-serial none`. At
+`fd4527a` the HAL ignores all-ones status. The 256 MiB PS/2-only guest
+returned 53165 pages, cleared the output, then returned 53165 on a second
+request. The runner decoded the digits from the screen each time. This test
+does not depend on serial output. It does not qualify every physical UART.
+
+The C ABI compiled, 118 Rust tests passed per profile, 19 host tests passed
+and all nine QEMU/OVMF sessions succeeded. The two clean EFI files matched.
+The tested ISO had SHA-256
+`c1a133fd652b301d917eeee7df105e2dc3e318b05ba78f3afb61193ed88fbe63`
+with the same tools as the baseline below.
 
 ### Optical boot baseline
 
