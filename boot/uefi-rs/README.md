@@ -40,6 +40,8 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `x` / `y` | Attempt instruction fetch through the high / identity data alias and halt |
 | `g` | Read the lower supervisor stack guard, report vector 14 and halt |
 | `u` | Execute UD2, report vector 6 and halt |
+| `h` | Read live heap block count and gap statistics |
+| `k` | Run the [10,000-interrupt context test](../../docs/task-scheduling.md) |
 | `i` | Sample the transmit-ready bit on COM1 and report the IRQ clock |
 | `j` | Wait up to three ticks for COM1 input without consuming it |
 
@@ -99,7 +101,7 @@ switches to IST1 on entry and to a separate IST2 for a double fault. Stubs
 preserve integer registers and normalize the hardware error code. Fatal
 traps report vector, error, bootstrap task, RIP, CR2, saved RSP, frame
 address and flags on COM1. Only a page fault gives CR2 diagnostic meaning.
-The monitor has a single bootstrap task. It does not resume a faulting
+The monitor normally runs on the bootstrap task. It does not resume a faulting
 instruction or save a resumable SIMD context. IRQ0 uses a separate handler.
 
 Each boot checks writes and reads through opposite addresses of the same
@@ -197,6 +199,7 @@ corresponding page counts were 53281, 118857 and 249889. Values can change
 with firmware. The runner records image, EFI, firmware and transcript hashes
 in `report.json`. FAT timestamps may change between builds.
 
-The monitor retains some firmware mappings and has no
-preemptive task switch, user-mode process, persistent filesystem or desktop.
+The monitor keeps a restricted identity mapping. Timer-based kernel task
+switching is exercised by `k`. It has no user-mode process, persistent
+filesystem or desktop.
 The test covers the independent VM target only. No physical PC is qualified.
