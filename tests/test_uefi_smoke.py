@@ -176,6 +176,37 @@ class MonitorTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     smoke.check_screen(screen, b"Free pages: 52173")
 
+    def test_optical_catalog_must_reference_the_exact_verified_esp(self):
+        with tempfile.TemporaryDirectory() as root:
+            esp = Path(root) / "esp.img"
+            iso = Path(root) / "monitor.iso"
+            esp.write_bytes(b"A" * 2048)
+            data = bytearray(21 * 2048)
+            boot = 17 * 2048
+            cat = 19 * 2048
+            marker = b"\0CD001\1EL TORITO SPECIFICATION"
+            data[boot:boot+len(marker)] = marker
+            data[boot+71] = 19
+            data[cat:cat+2] = b"\x01\xef"
+            data[cat+28:cat+32] = b"\xaa\x66\x55\xaa"
+            data[cat+32] = 0x88
+            data[cat+38] = 4
+            data[cat+40] = 20
+            data[20*2048:] = esp.read_bytes()
+            iso.write_bytes(data)
+            smoke.check_optical(iso, esp)
+            for offset in (boot+1, boot+71, cat+1, cat+28, cat+30, cat+32, cat+33,
+                           cat+38, cat+40, cat+43, 20*2048):
+                with self.subTest(offset=offset):
+                    bad = data.copy()
+                    bad[offset] ^= 1
+                    iso.write_bytes(bad)
+                    with self.assertRaises(ValueError):
+                        smoke.check_optical(iso, esp)
+            iso.write_bytes(data[:-1])
+            with self.assertRaises(ValueError):
+                smoke.check_optical(iso, esp)
+
     def test_disk_must_be_new(self):
         with tempfile.TemporaryDirectory() as root:
             disk = Path(root) / "existing"

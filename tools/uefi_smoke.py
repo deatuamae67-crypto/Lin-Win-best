@@ -66,17 +66,65 @@ def validate_efi(data):
         raise ValueError("Expected an AMD64 PE32+ EFI application")
 
 
-def make_disk(efi, disk):
+# Stable FAT and ISO metadata for equal inputs on the same toolchain.
+MEDIA_ENV = dict(os.environ, SOURCE_DATE_EPOCH="1577836800", TZ="UTC")
+
+
+def make_disk(efi, disk, *, optical=False):
     validate_efi(efi.read_bytes())
-    # Exclusive create: never reformat an existing path, disk or symlink.
+    # El Torito stores the sector count in a 16-bit field, in 512-byte units.
+    # Exclusive create prevents accidental formatting of existing paths.
     with disk.open("xb") as f:
-        f.truncate(32 * 1024**2)
-    subprocess.run(["mkfs.vfat", "-n", "LINWIN", disk], check=True)
-    subprocess.run(["mmd", "-i", disk, "::EFI", "::EFI/BOOT"], check=True)
+        f.truncate((8 if optical else 32) * 1024**2)
+    subprocess.run(["mkfs.vfat", "--invariant", "-n", "LINWIN", disk],
+                   check=True, env=MEDIA_ENV)
+    subprocess.run(["mmd", "-i", disk, "::EFI", "::EFI/BOOT"], check=True, env=MEDIA_ENV)
     target = "::EFI/BOOT/BOOTX64.EFI"
-    subprocess.run(["mcopy", "-i", disk, efi, target], check=True)
+    subprocess.run(["mcopy", "-i", disk, efi, target], check=True, env=MEDIA_ENV)
     if subprocess.check_output(["mtype", "-i", disk, target]) != efi.read_bytes():
         raise ValueError("EFI payload changed during FAT copy")
+
+
+def check_optical(image, esp):
+    """Check our single-entry UEFI catalog and its referenced FAT image."""
+    block = 2048
+    with image.open("rb") as f:
+        f.seek(17 * block)
+        record = f.read(block)
+        if len(record) != block or not record.startswith(b"\0CD001\1EL TORITO SPECIFICATION"):
+            raise ValueError("Missing El Torito boot record")
+        catalog = int.from_bytes(record[71:75], "little")
+        f.seek(catalog * block)
+        entry = f.read(64)
+        if (len(entry) != 64 or entry[:2] != b"\x01\xef" or entry[30:32] != b"\x55\xaa"
+                or sum(int.from_bytes(entry[i:i+2], "little") for i in range(0, 32, 2)) & 0xffff
+                or entry[32:34] != b"\x88\0"):
+            raise ValueError("Invalid UEFI boot catalog")
+        size = int.from_bytes(entry[38:40], "little") * 512
+        start = int.from_bytes(entry[40:44], "little") * block
+        if not size or size != esp.stat().st_size or start + size > image.stat().st_size:
+            raise ValueError("Invalid optical boot extent")
+        f.seek(start)
+        if f.read(size) != esp.read_bytes():
+            raise ValueError("Embedded boot image differs from the verified FAT image")
+
+
+def make_iso(efi, image):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        esp = root / "esp.img"
+        make_disk(efi, esp, optical=True)
+        loader = root / "EFI" / "BOOT" / "BOOTX64.EFI"
+        loader.parent.mkdir(parents=True)
+        shutil.copyfile(efi, loader)
+        with image.open("xb") as f:
+            subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-V", "LINWIN_X64",
+                            "-uid", "0", "-gid", "0", "-dir-mode", "0555", "-file-mode", "0444",
+                            "--modification-date=2020010100000000",
+                            "--set_all_file_dates", "2020010100000000",
+                            "-e", esp.name, "-no-emul-boot", "-o", "-", root],
+                           stdout=f, check=True, env=MEDIA_ENV)
+        check_optical(image, esp)
 
 
 def check_line(line, pattern, headless):
@@ -377,7 +425,7 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
         return replies
 
 
-def boot(disk, code, seed, out, ram, headless, fault):
+def boot(disk, code, seed, out, ram, headless, fault, *, optical=False):
     out.mkdir()
     with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
         nvram = Path(temp) / "vars.fd"
@@ -386,8 +434,13 @@ def boot(disk, code, seed, out, ram, headless, fault):
                 "-m", str(ram), "-smp", "1", "-nodefaults", "-nic", "none",
                 "-no-reboot", "-display", "none", "-monitor", "none", "-serial", "stdio",
                 "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
-                "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
-                "-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
+                "-drive", f"if=pflash,unit=1,format=raw,file={nvram}"]
+        if optical:
+            # Attach only a read-only CD. No fallback disk or network boot.
+            args += ["-drive", f"if=none,id=lwcd,media=cdrom,format=raw,readonly=on,file={disk}",
+                     "-device", "ide-cd,drive=lwcd,bootindex=1", "-boot", "strict=on"]
+        else:
+            args += ["-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
         console = None
         inherited = ()
         if not headless:
@@ -423,12 +476,37 @@ def boot(disk, code, seed, out, ram, headless, fault):
             "serial_sha256": digest(out / "serial.log")}
 
 
+def test_optical(args, report):
+    name = "linwin-executive-x64.iso"
+    with tempfile.TemporaryDirectory() as temp:
+        image = Path(temp) / name
+        make_iso(args.efi, image)
+        before = digest(image)
+        results = []
+        report["optical"] = {"sha256": before, "boots": results}
+        for ram, headless, fault in [(256, False, b"g"), (512, True, b"w")]:
+            out = args.out / ("cd-serial" if headless else "cd-video")
+            results.append(boot(image, args.code, args.vars, out, ram, headless,
+                                fault, optical=True))
+        if digest(image) != before or digest(args.efi) != report["efi_sha256"]:
+            raise RuntimeError("ISO or EFI changed during boot tests")
+        # Only the tested bytes go in the result directory.
+        output = args.out / name
+        with image.open("rb") as src, output.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+        if digest(output) != before:
+            raise RuntimeError("Exported ISO changed")
+        with (args.out / (name + ".sha256")).open("x") as f:
+            f.write(f"{before}  {name}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("efi", type=Path)
     parser.add_argument("out", type=Path, help="New directory for all results")
     parser.add_argument("--code", type=Path, default="/usr/share/OVMF/OVMF_CODE_4M.fd")
     parser.add_argument("--vars", type=Path, default="/usr/share/OVMF/OVMF_VARS_4M.fd")
+    parser.add_argument("--iso", action="store_true", help="Build and boot a UEFI CD with xorriso")
     args = parser.parse_args()
     args.out.mkdir(parents=True)
     disk = args.out / "linwin-x64.img"
@@ -448,6 +526,8 @@ def main():
             print(evidence, flush=True)
         if digest(disk) != report["image_sha256"]:
             raise RuntimeError("Boot image changed")
+        if args.iso:
+            test_optical(args, report)
         report["passed"] = True
     finally:
         (args.out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
