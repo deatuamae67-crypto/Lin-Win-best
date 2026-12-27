@@ -1,5 +1,5 @@
 //! Bootstrap clock for PC-compatible guests with the dual 8259 and PIT.
-//! Only IRQ0 is unmasked. The leaf ISR never calls Rust or uses SIMD.
+//! Only IRQ0 is unmasked. Inactive IRQs take the register-only fast path.
 use super::{decimal, serial};
 use core::{
     arch::{asm, global_asm},
@@ -28,6 +28,10 @@ lw_irq0:
     lock inc qword ptr [rip + {ticks}]
     mov al, 0x20
     out 0x20, al
+    cmp qword ptr [rip + {active}], 0
+    je 2f
+    pop rax
+    jmp lw_interrupt_switch
 2:
     pop rax
     iretq
@@ -43,7 +47,7 @@ lw_spurious15:
     out 0x20, al
     pop rax
     iretq
-"#,ticks=sym TICKS);
+"#,ticks=sym TICKS,active=sym super::preempt::ACTIVE);
 
 extern "efiapi" {
     fn lw_irq0();
@@ -67,7 +71,11 @@ pub unsafe fn gates(idt: u64) {
     }
 }
 
-fn now() -> u64 {
+pub(super) fn online() -> bool {
+    ONLINE.load(Ordering::Acquire)
+}
+
+pub(super) fn now() -> u64 {
     TICKS.load(Ordering::Acquire)
 }
 
@@ -80,7 +88,6 @@ unsafe fn out(port: u16, byte: u8) {
 /// Called once on the BSP after firmware exit with the exception table and
 /// IRQ gates active. This monitor takes exclusive ownership of the PC PIC/PIT.
 pub unsafe fn init() {
-    let count = pit_divisor::divisor(100).unwrap();
     // SAFETY: the legacy controllers are programmed with IF clear. Map
     // master and slave away from CPU exceptions. Keep all other IRQs masked.
     unsafe {
@@ -102,9 +109,7 @@ pub unsafe fn init() {
             out(port, byte);
             out(0x80, 0);
         }
-        out(0x43, 0x34);
-        out(0x40, count as u8);
-        out(0x40, (count >> 8) as u8);
+        rate(100);
         out(0x21, 0xfe);
         asm!("sti", "nop", options(nostack));
     }
@@ -120,6 +125,18 @@ pub unsafe fn init() {
     }
     ONLINE.store(true, Ordering::Release);
     serial(b"INFO PIT IRQ0 active at 100 Hz\n");
+}
+
+/// # Safety
+/// Caller owns PIT channel zero and has disabled interrupts on the only CPU.
+pub(super) unsafe fn rate(hz: u32) {
+    let count = pit_divisor::divisor(hz).unwrap();
+    // SAFETY: program the mode and both bytes as one masked transaction.
+    unsafe {
+        out(0x43, 0x34);
+        out(0x40, count as u8);
+        out(0x40, (count >> 8) as u8);
+    }
 }
 
 pub fn sample(receive: bool) {

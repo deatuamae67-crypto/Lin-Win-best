@@ -18,7 +18,7 @@ static CURRENT: AtomicU64 = AtomicU64::new(0);
 static ALIAS_LOW: AtomicU64 = AtomicU64::new(0);
 static ARMED: AtomicU64 = AtomicU64::new(0);
 
-pub fn bootstrap_task(id: u64) {
+pub fn select_task(id: u64) {
     CURRENT.store(id, Ordering::Relaxed);
 }
 
