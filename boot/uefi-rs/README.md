@@ -46,9 +46,39 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `k` | Run the [10,000-interrupt context test](../../docs/irq-preemption.md) |
 | `i` | Sample the transmit-ready bit on COM1 and report the IRQ clock |
 | `j` | Wait up to three ticks for COM1 input without consuming it |
+| `o` / `c` | Read PS/2 counters or clear the display |
 
 The interactive monitor also accepts `p` for PCI inventory, `d` for a
 legacy ATA read and `q` to halt. The default virtio disk is not an ATA disk.
+
+## Using the keyboard and screen
+
+On a graphical VM, type a command and press Enter. Backspace removes the
+last character. The command line holds 32 ASCII characters. `HELP` lists the
+keyboard commands. `CLEAR` clears the display. The on-screen history scrolls
+when the text area fills.
+
+| Keyboard command | Effect |
+| --- | --- |
+| `MEM`, `HEAP`, `LOG` | Read the free page count, heap statistics or RAM boot log |
+| `TASKS`, `TIME` | Select a runnable thread or sample the timer |
+| `VIDEO`, `PCI`, `KEYS` | Inspect the display, PCI functions or PS/2 event counts |
+| `USER`, `IPC` | Exercise the fixed user task or message transfer |
+
+Deliberate kernel faults and halt remain serial-only. COM1 works without
+a display. The framebuffer writer supports validated RGB and BGR modes from
+640×400 through 4096×2160. It uses a fixed cell array and direct writes
+after firmware exit. The keyboard uses bounded polling on the first i8042
+port, translated set 1, a US QWERTY subset and a 32-event FIFO. Unsupported
+extended sequences are skipped. There is no native USB HID driver yet.
+
+The two graphical guard-page tests inject key presses and releases through
+QEMU's private control socket. They type M twice while held, Backspace, E, M
+and Enter before sending any COM1 request. The runner reads the resulting
+page count, requires five presses, five releases, one repeat and zero dropped
+events, then decodes the text pixels in `console.ppm`. The number must also
+match an independent serial query. Look for the screenshots under
+`ovmf/boot-1/` and `ovmf/boot-3/` in the Executive workflow artifact.
 
 ## Physical memory after firmware exit
 
@@ -129,6 +159,18 @@ operational legacy timer gets a warning and polled serial interaction.
 The automated boot check rejects that fallback.
 
 ## Evidence and limits
+
+### Keyboard and console
+
+At `abff7f7`, both clean builds produced EFI SHA-256
+`a94242e52875af05a612d16fd9144809002ecd0dba7b1e9ea3904fbcb3db0107`.
+The C ABI compiled, 118 Rust tests passed per profile and all 16 host tests
+passed. QEMU 10.0.13 with OVMF completed the six boot profiles. The 256 and
+1024 MiB keyboard tests returned 52173 and 248775 free pages respectively.
+Both screen captures passed the pixel comparison. These counts depend on
+firmware and image layout.
+
+### Earlier timer baseline
 
 Source `5e3c743` passed 96 Rust tests per profile, 11 host tests, the C
 ABI check and six QEMU/OVMF boots. Both clean EFI builds produced SHA-256
