@@ -1,5 +1,9 @@
 #![no_std]
 #![no_main]
+mod clock;
+mod display;
+mod preempt;
+mod user;
 mod exceptions;
 mod protect;
 mod stack;
@@ -352,6 +356,9 @@ extern "C" {
     fn hal_serial_write_bytes(p: *const u8, n: usize);
     fn hal_halt_forever() -> !;
     fn hal_serial_read_byte() -> i32;
+    fn hal_serial_present() -> i32;
+    fn hal_ps2_init() -> i32;
+    fn hal_ps2_read_byte() -> i32;
     fn hal_cpu_relax();
     fn hal_ata_read_sector(lba: u32, dst: *mut u8) -> u32;
     fn hal_pci_read(address: u32) -> u32;
@@ -361,31 +368,10 @@ fn serial_init() {
 }
 fn serial(bytes: &[u8]) {
     unsafe { hal_serial_write_bytes(bytes.as_ptr(), bytes.len()) }
+    display::write(bytes);
 }
 fn halt() -> ! {
     unsafe { hal_halt_forever() }
-}
-
-fn paint(info: &BootInfo) {
-    if info.framebuffer == 0
-        || info.framebuffer > usize::MAX as u64
-        || info.framebuffer_bytes > usize::MAX as u64
-        || info
-            .framebuffer
-            .checked_add(info.framebuffer_bytes)
-            .map_or(true, |e| e > usize::MAX as u64)
-    {
-        return;
-    }
-    for y in 0..core::cmp::min(info.height, 32) {
-        for x in 0..info.width {
-            let offset = (y as u64 * info.stride as u64 + x as u64) * 4;
-            // SAFETY: validated GOP framebuffer extent and pixel stride; identity mapping retained.
-            unsafe {
-                core::ptr::write_volatile((info.framebuffer + offset) as *mut u32, 0x00408040)
-            }
-        }
-    }
 }
 
 fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut [u8], text: linwin_executive::wx::Text) -> ! {
@@ -435,12 +421,15 @@ fn monitor(
     root: u64,
     sp: u64,
     probe_alias: u64,
+    text: linwin_executive::wx::Text,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     // SAFETY: single-CPU entry from the validated private stack with IF clear.
     unsafe { exceptions::install(pool) }
     // SAFETY: this exclusive frame has both mappings for the lifetime of the monitor.
     unsafe { exceptions::verify_alias(probe_alias) }
+    // SAFETY: bootstrap CPU, private IDT and IRQ0 gate installed, IF clear.
+    unsafe { clock::init() }
     let mut held = [0u64; 16];
     let mut depth = 0usize;
     let mut fs = MemFs::<4, 256>::new();
@@ -451,7 +440,7 @@ fn monitor(
     }
     let mut scheduler = RoundRobin::<4>::new();
     if scheduler.add(1).is_ok() && scheduler.next() == Some(1) {
-        exceptions::bootstrap_task(1);
+        exceptions::select_task(1);
         serial(b"INFO scheduler selection initialized\n");
     }
     let mut ipc = Mailbox::<4>::new();
@@ -466,15 +455,57 @@ fn monitor(
     {
         serial(b"INFO IPC initialized\n");
     }
-    if pool.total() > 0 {
-        paint(info);
-    }
+    // SAFETY: firmware services have exited and the PIC masks IRQ1.
+    let keyboard = unsafe { hal_ps2_init() } != 0;
+    let mut keys = linwin_executive::ps2_keys::Keyboard::<32>::new();
+    let mut line = linwin_executive::ps2_keys::Line::new();
     let mut heap = heap_boot::init(&mut scheduler);
+    // SAFETY: the bootstrap CPU initialized the legacy serial port above.
+    let uart = unsafe { hal_serial_present() } != 0;
+    display::init(info, keyboard, uart);
+    let mut channel = linwin_executive::channel::Channel::<2>::new();
     serial(b"INFO executive monitor ready; press ? for commands\n");
+    if keyboard {
+        display::write(b"Type a command and press Enter. HELP lists keyboard commands.\n\n");
+    }
     loop {
-        let key = unsafe { hal_serial_read_byte() };
+        // Bound each drain to keep serial responsive during keyboard activity.
+        if keyboard {
+            for _ in 0..16 {
+                // SAFETY: PS/2 polling was initialized on this CPU above.
+                let raw = unsafe { hal_ps2_read_byte() };
+                if raw < 0 { break; }
+                keys.feed(raw as u8);
+            }
+        }
+        let mut key = if uart { unsafe { hal_serial_read_byte() } } else { -1 };
+        let from_keyboard = key < 0;
+        if from_keyboard {
+            while let Some(event) = keys.pop() {
+                if event.ascii.is_none() { continue; }
+                if event.ascii == Some(b'\n') && !line.text().is_empty()
+                    && event.action == linwin_executive::ps2_keys::Action::Down
+                {
+                    display::write(b"> ");
+                    display::write(line.text());
+                    display::write(b"\n");
+                }
+                if let Some(command) = line.apply(event) {
+                    key = i32::from(command);
+                    display::prompt(b"");
+                    break;
+                }
+                display::prompt(line.text());
+            }
+        }
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | q halt\n"),
+ 63 if from_keyboard => serial(
+    b"MEM    free pages     HEAP   allocation stats     LOG    boot log\n\
+      TASKS  select thread  TIME   sample timer         VIDEO  display mode\n\
+      KEYS   input counts   PCI    list devices         CLEAR  clear screen\n\
+      USER   run user task  IPC    run message test     HELP   this list\n"
+ ),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | n IPC | o keys | c clear | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -518,10 +549,26 @@ fn monitor(
  100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");match linwin_executive::partition::mbr(&sector){Ok(parts)=>{for part in parts.iter().flatten(){serial(b"Partition type=");hex(part.kind as u32);serial(b" first=");decimal(part.first as u64);serial(b" sectors=");decimal(part.sectors as u64);serial(b"\n");}},Err(_)=>serial(b"Invalid or unsupported MBR\n")}}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
  103=>exceptions::probe_guard(),
  117=>exceptions::probe_opcode(),
+ 107=>preempt::exercise(),
+ 122=>user::exercise(pool,text),
+ 110=>user::messages(pool,text,&mut channel),
+ 105=>clock::sample(false),
+ 106=>clock::sample(true),
  116=>exceptions::targets(),
  119=>exceptions::probe_write(),
  120=>exceptions::probe_execute(true),
  121=>exceptions::probe_execute(false),
+ 0=>serial(b"Unknown command. Type HELP or CLEAR.\n"),
+ 99=>display::clear(),
+ 111=>{
+    if keyboard {
+        serial(b"PS2 down=");decimal(keys.downs);
+        serial(b" up=");decimal(keys.ups);
+        serial(b" repeat=");decimal(keys.repeats);
+        serial(b" lost=");decimal(keys.lost);
+        serial(b"\n");
+    } else {serial(b"PS2 offline\n");}
+ },
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }
