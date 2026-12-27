@@ -167,6 +167,15 @@ class MonitorTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 smoke.check_line(line, pattern, False)
 
+    def test_blank_or_short_screen_is_not_keyboard_evidence(self):
+        with tempfile.TemporaryDirectory() as root:
+            screen = Path(root) / "console.ppm"
+            for data in (b"", b"P6\n640 400\n255\n",
+                         b"P6\n640 400\n255\n" + bytes(3 * 640 * 400)):
+                screen.write_bytes(data)
+                with self.assertRaises(RuntimeError):
+                    smoke.check_screen(screen)
+
     def test_disk_must_be_new(self):
         with tempfile.TemporaryDirectory() as root:
             disk = Path(root) / "existing"

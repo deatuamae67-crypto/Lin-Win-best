@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import selectors
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -182,7 +183,79 @@ def check_frames(replies):
         raise RuntimeError("Physical frame accounting mismatch")
 
 
-def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
+def check_screen(path):
+    # QEMU writes a binary PPM. Require the accent bar, prompt and actual
+    # glyphs in the output region, not just a successful QMP command.
+    with path.open("rb") as f:
+        if f.readline(16).strip() != b"P6":
+            raise RuntimeError("Unknown screendump format")
+        width, height = map(int, f.readline(48).split())
+        if not (640 <= width <= 4096 and 400 <= height <= 2160
+                and f.readline(16).strip() == b"255"):
+            raise RuntimeError("Bad screendump dimensions")
+        data = f.read(3 * width * height + 1)
+    if len(data) != 3 * width * height:
+        raise RuntimeError("Incomplete screendump")
+    scale = 3 if width >= 1920 and height >= 1000 else (
+        2 if width >= 960 and height >= 600 else 1)
+    def sample(x, y):
+        pos = (width * y + x) * 3
+        return data[pos:pos+3]
+
+    if (sample(0, 0) != bytes.fromhex("408aff")
+            or sample(12*scale, height-15*scale) != bytes.fromhex("5de4cd")
+            or sample(12*scale, 57*scale) != bytes.fromhex("e3ecfd")):
+        raise RuntimeError("No console header, prompt or second output line")
+
+
+def test_keyboard(connection, path, read_line, vm):
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(str(connection))
+        with sock.makefile("rb") as feed:
+            def receive():
+                raw = feed.readline(65537)
+                if not raw or len(raw) > 65536:
+                    raise RuntimeError("Invalid QMP reply")
+                return json.loads(raw)
+
+            def command(name, **args):
+                packet = {"execute": name, "arguments": args, "id": name}
+                sock.sendall(json.dumps(packet).encode() + b"\n")
+                for _ in range(64):
+                    reply = receive()
+                    if "event" in reply:
+                        continue
+                    if reply.get("id") != name or "return" not in reply:
+                        raise RuntimeError(f"QMP rejected {name}: {reply}")
+                    return
+                raise RuntimeError("QMP event limit")
+
+            if "QMP" not in receive():
+                raise RuntimeError("Missing QMP greeting")
+            command("qmp_capabilities")
+            # Hold M for two make codes. Backspace removes the repeat, then
+            # E M and Enter must dispatch MEM. No serial command is sent here.
+            strokes = [("m", True), ("m", True), ("m", False)]
+            strokes += [(key, down) for key in ("backspace", "e", "m", "ret")
+                        for down in (True, False)]
+            events = [{"type": "key", "data": {"down": down,
+                       "key": {"type": "qcode", "data": key}}} for key, down in strokes]
+            command("input-send-event", events=events)
+            memory = read_line()
+            check_line(memory, dict(DIALOG)[b"m"], False)
+            vm.stdin.write(b"o")
+            vm.stdin.flush()
+            counts = read_line()
+            if counts != b"PS2 down=5 up=5 repeat=1 lost=0":
+                raise RuntimeError(f"Unexpected keyboard evidence: {counts!r}")
+            command("screendump", filename=str(path.resolve()))
+            check_screen(path)
+            return {"keyboard_memory": memory.decode(), "keys": counts.decode(),
+                    "screen_sha256": digest(path)}
+
+
+def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
     # Read a fresh pipe, never a saved log. Do not send the next command
     # until the previous command has produced its complete response.
     pending = bytearray()
@@ -219,6 +292,10 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
         for pattern in START[1:]:
             check_line(read_line(), pattern, headless)
         replies = {}
+        if console:
+            if pending or selector.select(0):
+                raise RuntimeError("Unsolicited output before keyboard test")
+            replies.update(test_keyboard(*console, read_line, vm))
         for command, pattern in DIALOG:
             if pending or selector.select(0):
                 raise RuntimeError("Unsolicited monitor output")
@@ -251,6 +328,8 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
                 else:
                     check_line(line, dict(DIALOG)[b"s"], headless)
                     replies["after_preemption"] = line.decode()
+        if console and replies["keyboard_memory"] != replies["m"]:
+            raise RuntimeError("Keyboard and serial memory replies disagree")
         check_stack(replies["r"])
         check_clock(replies)
         check_frames(replies)
@@ -279,15 +358,20 @@ def boot(disk, code, seed, out, ram, headless, fault):
                 "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
                 "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
                 "-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
+        console = None
         if not headless:
             args += ["-device", "VGA"]
+            if fault == b"g":
+                control = Path(temp) / "monitor.sock"
+                args += ["-qmp", f"unix:{control},server=on,wait=off"]
+                console = (control, out / "console.ppm")
         if os.environ.get("QEMU_BIOS_DIR"):
             args += ["-L", os.environ["QEMU_BIOS_DIR"]]
         with (out / "qemu.stderr").open("xb") as err, (out / "serial.log").open("xb") as log:
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=err, bufsize=0) as vm:
                 try:
-                    replies = interact(vm, log, headless, fault=fault)
+                    replies = interact(vm, log, headless, fault=fault, console=console)
                 finally:
                     if vm.poll() is None:
                         vm.terminate()
