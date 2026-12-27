@@ -41,6 +41,7 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `g` | Read the lower supervisor stack guard, report vector 14 and halt |
 | `u` | Execute UD2, report vector 6 and halt |
 | `h` | Read live heap block count and gap statistics |
+| `z` | Run the [user-mode diagnostic](../../docs/first-user-task.md), including two contained faults |
 | `k` | Run the [10,000-interrupt context test](../../docs/irq-preemption.md) |
 | `i` | Sample the transmit-ready bit on COM1 and report the IRQ clock |
 | `j` | Wait up to three ticks for COM1 input without consuming it |
@@ -96,7 +97,7 @@ CPU after the handoff. It does not isolate DMA, other CPUs or future processes.
 ## Terminal exception diagnostics
 
 After switching stacks, the bootstrap CPU permanently reserves one more
-frame for the GDT, a 64-bit TSS and 32 ring-0 interrupt gates. The processor
+frame for the GDT, a 64-bit TSS, CPU exception gates, timer gates and the user call gate. The processor
 switches to IST1 on entry and to a separate IST2 for a double fault. Stubs
 preserve integer registers and normalize the hardware error code. Fatal
 traps report vector, error, bootstrap task, RIP, CR2, saved RSP, frame
@@ -200,6 +201,7 @@ with firmware. The runner records image, EFI, firmware and transcript hashes
 in `report.json`. FAT timestamps may change between builds.
 
 The monitor keeps a restricted identity mapping. Timer-based kernel task
-switching is exercised by `k`. It has no user-mode process, persistent
-filesystem or desktop.
+switching is exercised by `k`. The `z` command runs a fixed diagnostic
+in user mode. There is no general application loader, persistent filesystem
+or desktop on this target.
 The test covers the independent VM target only. No physical PC is qualified.
