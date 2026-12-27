@@ -458,10 +458,13 @@ fn monitor(
     let keyboard = unsafe { hal_ps2_init() } != 0;
     let mut keys = linwin_executive::ps2_keys::Keyboard::<32>::new();
     let mut line = linwin_executive::ps2_keys::Line::new();
-    display::init(info, keyboard);
     let mut heap = heap_boot::init(&mut scheduler);
+    display::init(info, keyboard);
     let mut channel = linwin_executive::channel::Channel::<2>::new();
     serial(b"INFO executive monitor ready; press ? for commands\n");
+    if keyboard {
+        display::write(b"Type a command and press Enter. HELP lists keyboard commands.\n\n");
+    }
     loop {
         // Bound each drain to keep serial responsive during keyboard activity.
         if keyboard {
@@ -473,9 +476,17 @@ fn monitor(
             }
         }
         let mut key = unsafe { hal_serial_read_byte() };
-        if key < 0 {
+        let from_keyboard = key < 0;
+        if from_keyboard {
             while let Some(event) = keys.pop() {
                 if event.ascii.is_none() { continue; }
+                if event.ascii == Some(b'\n') && !line.text().is_empty()
+                    && event.action == linwin_executive::ps2_keys::Action::Down
+                {
+                    display::write(b"> ");
+                    display::write(line.text());
+                    display::write(b"\n");
+                }
                 if let Some(command) = line.apply(event) {
                     key = i32::from(command);
                     display::prompt(b"");
@@ -485,6 +496,12 @@ fn monitor(
             }
         }
         match key {
+ 63 if from_keyboard => serial(
+    b"MEM    free pages     HEAP   allocation stats     LOG    boot log\n\
+      TASKS  select thread  TIME   sample timer         VIDEO  display mode\n\
+      KEYS   input counts   PCI    list devices         CLEAR  clear screen\n\
+      USER   run user task  IPC    run message test     HELP   this list\n"
+ ),
  63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | n IPC | o keys | c clear | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},

@@ -184,7 +184,7 @@ def check_frames(replies):
         raise RuntimeError("Physical frame accounting mismatch")
 
 
-def check_screen(path):
+def check_screen(path, memory):
     # QEMU writes a binary PPM. Require the accent bar, prompt and actual
     # glyphs in the output region, not just a successful QMP command.
     with path.open("rb") as f:
@@ -204,9 +204,39 @@ def check_screen(path):
         return data[pos:pos+3]
 
     if (sample(0, 0) != bytes.fromhex("408aff")
-            or sample(12*scale, height-15*scale) != bytes.fromhex("5de4cd")
-            or sample(12*scale, 57*scale) != bytes.fromhex("e3ecfd")):
-        raise RuntimeError("No console header, prompt or second output line")
+            or sample(12*scale, height-15*scale) != bytes.fromhex("5de4cd")):
+        raise RuntimeError("Missing console header or prompt")
+
+    # Read the 5x7 glyphs independently of the guest. The output row can
+    # move when a narrower display wraps an earlier message.
+    font = {
+        "F": (31,16,16,30,16,16,16), "R": (30,17,17,30,20,18,17),
+        "E": (31,16,16,30,16,16,31), "P": (30,17,17,30,16,16,16),
+        "A": (14,17,17,31,17,17,17), "G": (14,17,16,23,17,17,14),
+        "S": (15,16,16,14,1,1,30), ":": (0,4,4,0,4,4,0),
+        " ": (0,)*7, "0": (14,17,19,21,25,17,14),
+        "1": (4,12,4,4,4,4,14), "2": (14,17,1,2,4,8,31),
+        "3": (30,1,1,14,1,1,30), "4": (2,6,10,18,31,2,2),
+        "5": (31,16,16,30,1,1,30), "6": (14,16,16,30,17,17,14),
+        "7": (31,1,2,4,8,8,8), "8": (14,17,17,14,17,17,14),
+        "9": (14,17,17,15,1,1,14),
+    }
+    check_line(memory, dict(DIALOG)[b"m"], False)
+    expected = memory.decode("ascii").upper() + " "
+    ink, bg = bytes.fromhex("e3ecfd"), bytes.fromhex("0b1322")
+
+    def matches(top):
+        for index, letter in enumerate(expected):
+            for dy, bits in enumerate(font[letter]):
+                for dx in range(5):
+                    x = (12 + index*6 + dx) * scale
+                    color = ink if bits & (16 >> dx) else bg
+                    if sample(x, (top+dy)*scale) != color:
+                        return False
+        return True
+
+    if not any(matches(46 + row*11) for row in range(min(52, (height//scale-74)//11))):
+        raise RuntimeError("Visible free page count does not match the serial reply")
 
 
 def test_keyboard(sock, path, read_line, vm):
@@ -250,7 +280,7 @@ def test_keyboard(sock, path, read_line, vm):
             if counts != b"PS2 down=5 up=5 repeat=1 lost=0":
                 raise RuntimeError(f"Unexpected keyboard evidence: {counts!r}")
             command("screendump", filename=str(path.resolve()))
-            check_screen(path)
+            check_screen(path, memory)
             return {"keyboard_memory": memory.decode(), "keys": counts.decode(),
                     "screen_sha256": digest(path)}
 

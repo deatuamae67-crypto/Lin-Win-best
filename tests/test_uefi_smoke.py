@@ -174,7 +174,7 @@ class MonitorTests(unittest.TestCase):
                          b"P6\n640 400\n255\n" + bytes(3 * 640 * 400)):
                 screen.write_bytes(data)
                 with self.assertRaises(RuntimeError):
-                    smoke.check_screen(screen)
+                    smoke.check_screen(screen, b"Free pages: 52173")
 
     def test_disk_must_be_new(self):
         with tempfile.TemporaryDirectory() as root:

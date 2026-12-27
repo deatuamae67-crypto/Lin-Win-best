@@ -270,7 +270,7 @@ pub fn init(info: &BootInfo, keyboard: bool) {
             12 * s,
             28 * s,
             s,
-            b"MEM    HEAP    LOG    TASKS    TIME    VIDEO    KEYS    USER    IPC",
+            b"MEM   HEAP   LOG   TASKS   TIME   VIDEO   KEYS   PCI   USER   IPC   HELP",
             TEXT,
         );
         screen.clear();
