@@ -5,6 +5,7 @@ use linwin_executive::{
     boot::{acpi_range, map_capacity, AcpiInfo, BootInfo, BOOT_MAGIC},
     Table, READ,
 };
+mod heap_boot;
 type Status = usize;
 #[repr(C)]
 struct Header {
@@ -409,6 +410,7 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
     if pool.total() > 0 {
         paint(info);
     }
+    let mut heap = heap_boot::init(&mut scheduler);
     serial(b"INFO executive monitor ready; press ? for commands\n");
     loop {
         let key = unsafe { hal_serial_read_byte() };
@@ -447,7 +449,8 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
         serial(b"\n");
     }
  },
- 108=>{let mut buf=[0u8;256];if let Ok(node)=fs.lookup(linwin_executive::vfs::InodeId(1),b"boot.log"){if let Ok(n)=fs.read(node,0,&mut buf){serial(&buf[..n]);serial(b"\n");}}},
+ 104=>heap_boot::stats(&heap),
+ 108=>heap_boot::read_log(&mut heap, &fs),
  115=>{if let Some(id)=scheduler.next(){serial(b"Selected thread: ");decimal(id);serial(b"\n");}},
  97=>if let Some(a)=acpi {serial(b"ACPI XSDT: ");decimal(a.xsdt);serial(b"\n");}else{serial(b"ACPI unavailable\n");},
  118=>{serial(b"GOP: ");decimal(info.width as u64);serial(b"x");decimal(info.height as u64);serial(b" stride=");decimal(info.stride as u64);serial(b"\n");},
