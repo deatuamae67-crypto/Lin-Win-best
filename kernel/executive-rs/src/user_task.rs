@@ -108,6 +108,32 @@ pub fn copy_write(
     Ok(n)
 }
 
+/// Validate the advertised destination before copying. The caller must keep
+/// the user task stopped and exclusively own its writable stack page.
+pub fn copy_reply(
+    page: &mut [u8; 4096],
+    address: u64,
+    capacity: u64,
+    input: &[u8],
+) -> Result<(), Error> {
+    if input.is_empty() || capacity > MAX_WRITE as u64 || capacity < input.len() as u64 {
+        return Err(Error::Invalid);
+    }
+    validate(
+        &[Region {
+            start: STACK,
+            len: 4096,
+            writable: true,
+        }],
+        address,
+        capacity,
+        true,
+    )?;
+    let start = (address - STACK) as usize;
+    page[start..start + input.len()].copy_from_slice(input);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +186,26 @@ mod tests {
             assert!(Pages::reserve(&mut pool, slot, TEXT, code).is_err());
             assert_eq!(pool.available(), pool.total());
         }
+    }
+
+    #[test]
+    fn bad_reply_destinations_never_partially_modify_user_data() {
+        let mut page = [0xcc; 4096];
+        for (addr, cap) in [
+            (0, 4),
+            (CODE, 4),
+            (STACK, 2),
+            (TOP - 4, 5),
+            (TOP, 4),
+            (u64::MAX - 2, 4),
+            (STACK, 65),
+        ] {
+            assert!(copy_reply(&mut page, addr, cap, b"PING").is_err());
+            assert_eq!(page, [0xcc; 4096]);
+        }
+        copy_reply(&mut page, TOP - 4, 4, b"PING").unwrap();
+        assert_eq!(&page[4092..], b"PING");
+        assert_eq!(page[4091], 0xcc);
     }
 
     #[test]

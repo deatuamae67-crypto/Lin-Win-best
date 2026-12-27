@@ -8,11 +8,13 @@ use core::{
     sync::atomic::{AtomicPtr, AtomicU64, Ordering},
 };
 use linwin_executive::{
+    channel::{Channel, Endpoint},
     frames::Frames,
     idt_gate,
     stack_map::PROBE,
-    user_task::{copy_write, Pages, CODE, MAX_WRITE, SIZE, SLOT, STACK, TOP},
+    user_task::{copy_reply, copy_write, Pages, CODE, MAX_WRITE, SIZE, SLOT, STACK, TOP},
     wx::Text,
+    Error,
 };
 
 static ACTIVE: AtomicPtr<Run> = AtomicPtr::new(ptr::null_mut());
@@ -32,7 +34,7 @@ static CLEAN: Legacy = {
     Legacy { _image: fx }
 };
 
-// Win64 entry arguments are root, user PC and stack top. Retain the exact
+// Win64 supplies root, user PC, stack top and the R9 endpoint token. Retain the exact
 // kernel continuation and FP state outside all user-accessible mappings.
 // On exit or a user exception only the kernel stack and root are resumed.
 global_asm!(r#"
@@ -72,7 +74,7 @@ lw_enter_user:
     xor edi, edi
     xor ebp, ebp
     xor r8d, r8d
-    xor r9d, r9d
+    # R9 carries a restricted endpoint or zero.
     xor r10d, r10d
     xor r11d, r11d
     xor r12d, r12d
@@ -192,6 +194,79 @@ lw_user_protected:
     mov rax, {probe}
     mov rax, [rax]
     ud2
+    .globl lw_user_send
+lw_user_send:
+    mov r8, r9
+    lea rcx, [rsp - 16]
+    mov edx, 4
+    mov dword ptr [rcx], 0x474e4950
+    mov eax, 4
+    int 0x80
+    cmp rax, -1
+    jne 9f
+    mov eax, 3
+    int 0x80
+    cmp rax, 4
+    jne 9f
+    mov byte ptr [rcx + 1], 0x4f
+    mov eax, 3
+    int 0x80
+    cmp rax, 4
+    jne 9f
+    mov eax, 3
+    int 0x80
+    cmp rax, -2
+    jne 9f
+    mov eax, 2
+    xor ecx, ecx
+    int 0x80
+9:
+    ud2
+
+    .globl lw_user_receive
+lw_user_receive:
+    mov r8, r9
+    mov rbx, 0x800000004
+    lea rcx, [rsp - 16]
+    mov edx, 4
+    mov eax, 3
+    int 0x80
+    cmp rax, -1
+    jne 9f
+    lea rcx, [rsp - 1]
+    mov eax, 4
+    int 0x80
+    cmp rax, -1
+    jne 9f
+    lea rcx, [rsp - 16]
+    mov eax, 4
+    int 0x80
+    cmp rax, rbx
+    jne 9f
+    cmp dword ptr [rcx], 0x474e4950
+    jne 9f
+    add rcx, 4
+    mov eax, 4
+    int 0x80
+    cmp rax, rbx
+    jne 9f
+    cmp dword ptr [rcx], 0x474e4f50
+    jne 9f
+    mov eax, 4
+    int 0x80
+    cmp rax, -3
+    jne 9f
+    lea rcx, [rsp - 16]
+    mov edx, 8
+    mov eax, 1
+    int 0x80
+    cmp rax, 8
+    jne 9f
+    mov eax, 2
+    xor ecx, ecx
+    int 0x80
+9:
+    ud2
     .p2align 12, 0xcc
     .globl lw_user_end
 lw_user_end:
@@ -200,12 +275,14 @@ lw_user_end:
     syscall=sym syscall,probe=const PROBE);
 
 extern "efiapi" {
-    fn lw_enter_user(root: u64, pc: u64, sp: u64);
+    fn lw_enter_user(root: u64, pc: u64, sp: u64, endpoint: u64);
     fn lw_leave_user() -> !;
     fn lw_user_gate();
     fn lw_user_page();
     fn lw_user_guard();
     fn lw_user_protected();
+    fn lw_user_send();
+    fn lw_user_receive();
     fn lw_user_end();
 }
 
@@ -214,7 +291,9 @@ struct Call {
     number: u64,
     arg: u64,
     len: u64,
-    other: [u64; 12],
+    saved: [u64; 4],
+    endpoint: u64,
+    other: [u64; 7],
     rip: u64,
     cs: u64,
     flags: u64,
@@ -230,6 +309,8 @@ enum End {
     Fault(u64, u64, u64),
 }
 struct Run {
+    pid: u32,
+    channel: *mut Channel<2>,
     root: u64,
     data: u64,
     out: [u8; MAX_WRITE],
@@ -284,6 +365,35 @@ extern "efiapi" fn syscall(frame: &Call) -> u64 {
                 (*p).end = End::Exit(frame.arg);
                 lw_leave_user()
             }
+            3 | 4 => {
+                let run = &mut *p;
+                // The caller supplies only the token. Identity comes from
+                // the active kernel record and cannot be set by the task.
+                let Some(channel) = run.channel.as_mut() else {
+                    return u64::MAX;
+                };
+                let key = Endpoint::from_raw(frame.endpoint);
+                let page = &mut *(run.data as *mut [u8; 4096]);
+                let result = if frame.number == 3 {
+                    let mut data = [0; MAX_WRITE];
+                    copy_write(page, frame.arg, frame.len, &mut data).and_then(|n| {
+                        channel.send(run.pid, key, &data[..n])?;
+                        Ok(n as u64)
+                    })
+                } else {
+                    channel
+                        .receive(run.pid, key, |payload| {
+                            copy_reply(page, frame.arg, frame.len, payload)
+                        })
+                        .map(|(from, n)| (u64::from(from) << 32) | n as u64)
+                };
+                match result {
+                    Ok(value) => value,
+                    Err(Error::Full) => u64::MAX - 1,
+                    Err(Error::Empty) => u64::MAX - 2,
+                    Err(_) => u64::MAX,
+                }
+            }
             _ => u64::MAX,
         }
     }
@@ -336,7 +446,17 @@ unsafe fn prepare(pages: &Pages, kernel: u64) {
     }
 }
 
-fn one(pool: &mut Frames<'_, 256>, text: Text, entry: u64, task: u64) -> Run {
+fn one(
+    pool: &mut Frames<'_, 256>,
+    text: Text,
+    entry: u64,
+    task: u32,
+    endpoint: Option<(&mut Channel<2>, Endpoint)>,
+) -> Run {
+    let (channel, token) = match endpoint {
+        Some((q, cap)) => (q as *mut Channel<2>, cap.raw()),
+        None => (ptr::null_mut(), 0),
+    };
     let code = lw_user_page as usize as u64;
     let kernel = root();
     if lw_user_end as usize as u64 != code + 4096 || !(code..code + 4096).contains(&entry) {
@@ -346,6 +466,8 @@ fn one(pool: &mut Frames<'_, 256>, text: Text, entry: u64, task: u64) -> Run {
     let slot = unsafe { ptr::read_volatile((kernel as *const u64).add(SLOT)) };
     let pages = Pages::reserve(pool, slot, text, code).unwrap_or_else(|_| stop());
     let state = UnsafeCell::new(Run {
+        pid: task,
+        channel,
         root: pages.frame(0),
         data: pages.frame(4),
         out: [0; MAX_WRITE],
@@ -358,9 +480,9 @@ fn one(pool: &mut Frames<'_, 256>, text: Text, entry: u64, task: u64) -> Run {
     // the monitor nor any other task accesses state while the task runs.
     unsafe {
         prepare(&pages, kernel);
-        exceptions::select_task(task);
+        exceptions::select_task(u64::from(task));
         ACTIVE.store(state.get(), Ordering::Release);
-        lw_enter_user(pages.frame(0), CODE + (entry - code), TOP);
+        lw_enter_user(pages.frame(0), CODE + (entry - code), TOP, token);
         ACTIVE.store(ptr::null_mut(), Ordering::Release);
         exceptions::select_task(1);
         if root() != kernel {
@@ -371,10 +493,12 @@ fn one(pool: &mut Frames<'_, 256>, text: Text, entry: u64, task: u64) -> Run {
         }
     }
     pages.release(pool).unwrap_or_else(|_| stop());
-    state.into_inner()
+    let mut result = state.into_inner();
+    result.channel = ptr::null_mut();
+    result
 }
 
-pub fn exercise(pool: &mut Frames<'_, 256>, text: Text) {
+fn supported(pool: &Frames<'_, 256>) -> bool {
     let (cr0, cr4): (u64, u64);
     // SAFETY: supervisor mode, require the same FP support as the IRQ test.
     unsafe {
@@ -382,14 +506,21 @@ pub fn exercise(pool: &mut Frames<'_, 256>, text: Text) {
     }
     if cr0 & 12 != 0 || cr4 & (1 << 9) == 0 || pool.available() < SIZE {
         serial(b"ERROR insufficient user task resources\n");
+        return false;
+    }
+    true
+}
+
+pub fn exercise(pool: &mut Frames<'_, 256>, text: Text) {
+    if !supported(pool) {
         return;
     }
     let before = pool.available();
     let good = lw_user_page as usize as u64;
-    let a = one(pool, text, good, 4);
-    let b = one(pool, text, lw_user_guard as usize as u64, 5);
-    let c = one(pool, text, lw_user_protected as usize as u64, 6);
-    let d = one(pool, text, good, 7);
+    let a = one(pool, text, good, 4, None);
+    let b = one(pool, text, lw_user_guard as usize as u64, 5, None);
+    let c = one(pool, text, lw_user_protected as usize as u64, 6, None);
+    let d = one(pool, text, good, 7, None);
     for run in [&a, &d] {
         if run.end != End::Exit(7)
             || run.written != 5
@@ -411,6 +542,65 @@ pub fn exercise(pool: &mut Frames<'_, 256>, text: Text) {
     decimal(a.rejected);
     serial(b" exit=7 fault=14/4 protected=14/5 resumed=");
     serial(&d.out[..d.written]);
+    serial(b" free=");
+    decimal(before as u64);
+    serial(b"/");
+    decimal(pool.available() as u64);
+    serial(b"\n");
+}
+
+pub fn messages(pool: &mut Frames<'_, 256>, text: Text, queue: &mut Channel<2>) {
+    if !supported(pool) {
+        return;
+    }
+    let before = pool.available();
+    let mut prior = None;
+    let mut report = [0; 8];
+    let mut cycles = 0;
+    for _ in 0..16 {
+        let (tx, rx) = queue.bind(8, 9).unwrap_or_else(|_| stop());
+        if let Some((a, b)) = prior {
+            if queue.send(8, a, b"stale") != Err(Error::Invalid)
+                || queue.receive(9, b, |_| Err(Error::Denied)) != Err(Error::Invalid)
+            {
+                stop();
+            }
+        }
+        let sender = one(
+            pool,
+            text,
+            lw_user_send as usize as u64,
+            8,
+            Some((queue, tx)),
+        );
+        queue.finish_sender(8).unwrap_or_else(|_| stop());
+        if sender.end != End::Exit(0) || queue.send(8, tx, b"late") != Err(Error::Invalid) {
+            stop();
+        }
+        let receiver = one(
+            pool,
+            text,
+            lw_user_receive as usize as u64,
+            9,
+            Some((queue, rx)),
+        );
+        queue.close().unwrap_or_else(|_| stop());
+        if receiver.end != End::Exit(0)
+            || receiver.written != 8
+            || &receiver.out[..8] != b"PINGPONG"
+            || !queue.idle()
+            || pool.available() != before
+        {
+            stop();
+        }
+        report.copy_from_slice(&receiver.out[..8]);
+        prior = Some((tx, rx));
+        cycles += 1;
+    }
+    serial(b"IPC CPL3 cycles=");
+    decimal(cycles);
+    serial(b" sender=8 receiver=9 data=");
+    serial(&report);
     serial(b" free=");
     decimal(before as u64);
     serial(b"/");

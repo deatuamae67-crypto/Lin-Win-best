@@ -476,11 +476,12 @@ fn monitor(
         paint(info);
     }
     let mut heap = heap_boot::init(&mut scheduler);
+    let mut channel = linwin_executive::channel::Channel::<2>::new();
     serial(b"INFO executive monitor ready; press ? for commands\n");
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | n IPC | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -526,6 +527,7 @@ fn monitor(
  117=>exceptions::probe_opcode(),
  107=>preempt::exercise(),
  122=>user::exercise(pool,text),
+ 110=>user::messages(pool,text,&mut channel),
  105=>clock::sample(false),
  106=>clock::sample(true),
  116=>exceptions::targets(),
