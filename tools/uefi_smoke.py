@@ -16,6 +16,8 @@ START = (
     rb"INFO ACPI 2 RSDP validated",
     rb"INFO memory map descriptors: [1-9][0-9]*",
     rb"INFO PMM metadata initialized",
+    rb"INFO private CR3 and guarded NX stack active",
+    rb"INFO GDT TSS and exception gates active",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
@@ -23,10 +25,11 @@ START = (
 )
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
-    (b"m", rb"Managed pages: [1-9][0-9]*"),
+    (b"m", rb"Free pages: [1-9][0-9]*"),
     (b"l", rb"Lin-Win executive online"),
     (b"s", rb"Selected thread: 1"),
     (b"a", rb"ACPI XSDT: [1-9][0-9]*"),
+    (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
@@ -73,6 +76,32 @@ def check_line(line, pattern, headless):
                 raise RuntimeError("Unexpected video device")
         elif not (0 < width <= stride and height > 0):
             raise RuntimeError("Invalid GOP mode")
+
+
+def check_stack(reply):
+    root, sp = map(int, re.findall(r"[0-9]+", reply.split(": ", 1)[1]))
+    base = 0xffff800000000000
+    if not (1024**2 <= root < 1 << 47 and root % 4096 == 0 and
+            base + 4096 <= sp < base + 17 * 4096):
+        raise RuntimeError("Kernel stack or page table register outside reserved range")
+
+
+def check_exception(reply, command):
+    m = re.fullmatch(rb"Probe fault vector=([0-9]+) code=0 task=1 rip=([0-9]+) "
+                     rb"cr2=([0-9]+) rsp=([0-9]+) ist=([0-9]+) flags=([0-9]+)", reply)
+    if not m or command not in (b"g", b"u"):
+        raise RuntimeError("Missing or unexpected processor exception")
+    vector, rip, cr2, rsp, ist, flags = map(int, m.groups())
+    base = 0xffff800000000000
+    # CR2 is meaningful only on a page fault. Both stubs leave 22 quadwords
+    # below the aligned IST1 top, including a real or synthesized error code.
+    if (vector != (14 if command == b"g" else 6)
+            or (command == b"g" and cr2 != base)
+            or not 0 < rip < 1 << 47
+            or not base + 4096 <= rsp < base + 17 * 4096
+            or ist != base + 22 * 4096 - 22 * 8
+            or flags & 0x202 != 0x002):
+        raise RuntimeError("Incorrect exception vector, flags or saved context")
 
 
 def check_frames(replies):
@@ -129,7 +158,16 @@ def interact(vm, serial, headless, timeout=90):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        check_stack(replies["r"])
         check_frames(replies)
+        if pending or selector.select(0):
+            raise RuntimeError("Unsolicited output before fault probe")
+        command = b"u" if headless else b"g"
+        vm.stdin.write(command)
+        vm.stdin.flush()
+        reply = read_line()
+        check_exception(reply, command)
+        replies[command.decode()] = reply.decode()
         if pending or selector.select(0.2) or vm.poll() is not None:
             raise RuntimeError("Unexpected output or exit after final reply")
         return replies

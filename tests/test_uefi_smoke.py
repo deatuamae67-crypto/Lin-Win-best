@@ -35,18 +35,46 @@ class MonitorTests(unittest.TestCase):
                 self.play(f"print({line!r})")
 
     def test_missing_memory_and_unexpected_video(self):
-        for line, index, headless in [(b"Managed pages: 0", 1, False),
+        for line, index, headless in [(b"Free pages: 0", 1, False),
                                        (b"GOP: 1x1 stride=1", -1, True),
                                        (b"GOP: 1280x800 stride=1", -1, False),
                                        (b"GOP: 0x0 stride=0", -1, False)]:
             with self.assertRaises(RuntimeError):
                 smoke.check_line(line, smoke.DIALOG[index][1], headless)
 
+    def test_stack_registers(self):
+        base = 0xffff800000000000
+        def reply(root, sp):
+            return f"Private CR3: {root} stack entry={sp}"
+
+        smoke.check_stack(reply(1048576, base + 17*4096 - 40))
+        for root, sp in [(0, base+4096), (1048577, base+4096),
+                         (1048576, base+4095), (1048576, base+17*4096)]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_stack(reply(root, sp))
+
+    def test_terminal_exception_requires_correct_frame(self):
+        base = 0xffff800000000000
+        def reply(vector=14, address=base, error=0, task=1, rip=1048576,
+                  stack=base+17*4096-88, ist=base+22*4096-176, flags=2):
+            return (f"Probe fault vector={vector} code={error} task={task} rip={rip} "
+                    f"cr2={address} rsp={stack} ist={ist} flags={flags}").encode()
+
+        smoke.check_exception(reply(), b"g")
+        smoke.check_exception(reply(vector=6, address=0), b"u")
+        for bad in (reply(vector=6), reply(address=base+1), reply(error=1), reply(task=0),
+                    reply(rip=0), reply(stack=base), reply(ist=base+22*4096-168),
+                    reply(flags=514), reply()+b" replay", reply().replace(b"Probe", b"ERROR")):
+            with self.subTest(bad=bad), self.assertRaises(RuntimeError):
+                smoke.check_exception(bad, b"g")
+        with self.assertRaises(RuntimeError):
+            smoke.check_exception(reply(), b"u")
+
     def test_persistent_frame_round_trip(self):
-        replies = {"m": "Managed pages: 4097", "b": "Allocated frame: 1048576 free=4096",
+        replies = {"m": "Free pages: 4097", "b": "Allocated frame: 1048576 free=4096",
                    "f": "Released frame: 1048576 free=4097"}
         smoke.check_frames(replies)
-        for key, bad in [("m", "Managed pages: 100"),
+        for key, bad in [("m", "Free pages: 100"),
                          ("b", "Allocated frame: 1048576 free=4097"),
                          ("f", "Released frame: 1048576 free=4096"),
                          ("f", "Released frame: 1052672 free=4097")]:
