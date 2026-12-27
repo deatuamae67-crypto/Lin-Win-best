@@ -1,5 +1,6 @@
 """Build disposable FAT media and exercise the independent x64 monitor under OVMF."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import selectors
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -19,6 +21,7 @@ START = (
     rb"INFO private CR3 and guarded NX stack active",
     rb"INFO supervisor W\^X and CR0.WP active",
     rb"INFO GDT TSS and exception gates active",
+    rb"INFO PIT IRQ0 active at 100 Hz",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
@@ -26,6 +29,10 @@ START = (
     rb"INFO executive monitor ready; press \? for commands",
 )
 TARGETS = rb"Protection targets: write=([0-9]+) high=([0-9]+) low=([0-9]+)"
+USER_RESULT = (rb"User CPL3 write=Ring3 rejected=3 exit=7 fault=14/4 protected=14/5 "
+               rb"resumed=Ring3 free=([0-9]+)/([0-9]+)")
+IPC_RESULT = (rb"IPC CPL3 cycles=16 sender=8 receiver=9 data=PINGPONG "
+              rb"free=([0-9]+)/([0-9]+)")
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
     (b"m", rb"Free pages: [1-9][0-9]*"),
@@ -36,7 +43,11 @@ DIALOG = (
     (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
+    (b"i", rb"UART TX start=([0-9]+) end=([0-9]+) ready"),
+    (b"j", rb"UART RX start=([0-9]+) end=([0-9]+) timeout"),
     (b"t", TARGETS),
+    (b"z", USER_RESULT),
+    (b"n", IPC_RESULT),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
 
@@ -91,6 +102,46 @@ def check_stack(reply):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
+def check_ipc(line, free):
+    match = re.fullmatch(IPC_RESULT, line)
+    if not match or free < 5 or tuple(map(int, match.groups())) != (free, free):
+        raise RuntimeError("Incorrect process message exchange or frame leak")
+
+
+def check_user(line, free):
+    match = re.fullmatch(USER_RESULT, line)
+    if not match or free < 5 or tuple(map(int, match.groups())) != (free, free):
+        raise RuntimeError("Missing user execution, fault isolation or page reclamation")
+
+
+def check_preemption(line):
+    m = re.fullmatch(rb"Preempt irq=10000 slices=4950,5050 progress=([0-9]+),([0-9]+) "
+                     rb"advances=([0-9]+),([0-9]+) wake=301 GPR\+XMM ok", line)
+    if not m:
+        raise RuntimeError(f"Missing IRQ preemption evidence: {line[:240]!r}")
+    a, b, na, nb = map(int, m.groups())
+    for count, advances, total in ((a, na, 4950), (b, nb, 5050)):
+        if not (total // 2 < advances <= total and advances <= count < 1 << 64):
+            raise RuntimeError("Insufficient independent task progress")
+
+
+def check_clock(replies):
+    # Send no other input while the guest samples RX. A spin budget being
+    # exhausted without any IRQs is a separate failure, never a clock tick.
+    def sample(key):
+        pattern = dict(DIALOG)[key.encode()]
+        match = re.fullmatch(pattern, replies[key].encode())
+        if not match:
+            raise RuntimeError("Missing or incorrect UART deadline result")
+        return tuple(map(int, match.groups()))
+
+    tx, sent = sample("i")
+    rx, expired = sample("j")
+    if not (3 <= tx <= sent <= rx < expired < 1 << 64
+            and sent - tx < 3 and expired - rx >= 3):
+        raise RuntimeError("Non-monotonic interrupt counter or early timeout")
+
+
 def check_targets(reply):
     match = re.fullmatch(TARGETS, reply)
     if not match:
@@ -113,7 +164,7 @@ def check_exception(reply, command, targets=None):
     if (vector != (6 if command == b"u" else 14)
             or not base + 4096 <= rsp < base + 17 * 4096
             or ist != base + 22 * 4096 - 22 * 8
-            or flags & 0x202 != 0x002):
+            or flags & 0x202 != 0x202):
         raise RuntimeError("Incorrect exception vector, flags or saved context")
     if command in (b"g", b"u"):
         # CR2 is unspecified for invalid opcodes.
@@ -133,7 +184,108 @@ def check_frames(replies):
         raise RuntimeError("Physical frame accounting mismatch")
 
 
-def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
+def check_screen(path, memory):
+    # QEMU writes a binary PPM. Require the accent bar, prompt and actual
+    # glyphs in the output region, not just a successful QMP command.
+    with path.open("rb") as f:
+        if f.readline(16).strip() != b"P6":
+            raise RuntimeError("Unknown screendump format")
+        width, height = map(int, f.readline(48).split())
+        if not (640 <= width <= 4096 and 400 <= height <= 2160
+                and f.readline(16).strip() == b"255"):
+            raise RuntimeError("Bad screendump dimensions")
+        data = f.read(3 * width * height + 1)
+    if len(data) != 3 * width * height:
+        raise RuntimeError("Incomplete screendump")
+    scale = 3 if width >= 1920 and height >= 1000 else (
+        2 if width >= 960 and height >= 600 else 1)
+    def sample(x, y):
+        pos = (width * y + x) * 3
+        return data[pos:pos+3]
+
+    if (sample(0, 0) != bytes.fromhex("408aff")
+            or sample(12*scale, height-15*scale) != bytes.fromhex("5de4cd")):
+        raise RuntimeError("Missing console header or prompt")
+
+    # Read the 5x7 glyphs independently of the guest. The output row can
+    # move when a narrower display wraps an earlier message.
+    font = {
+        "F": (31,16,16,30,16,16,16), "R": (30,17,17,30,20,18,17),
+        "E": (31,16,16,30,16,16,31), "P": (30,17,17,30,16,16,16),
+        "A": (14,17,17,31,17,17,17), "G": (14,17,16,23,17,17,14),
+        "S": (15,16,16,14,1,1,30), ":": (0,4,4,0,4,4,0),
+        " ": (0,)*7, "0": (14,17,19,21,25,17,14),
+        "1": (4,12,4,4,4,4,14), "2": (14,17,1,2,4,8,31),
+        "3": (30,1,1,14,1,1,30), "4": (2,6,10,18,31,2,2),
+        "5": (31,16,16,30,1,1,30), "6": (14,16,16,30,17,17,14),
+        "7": (31,1,2,4,8,8,8), "8": (14,17,17,14,17,17,14),
+        "9": (14,17,17,15,1,1,14),
+    }
+    check_line(memory, dict(DIALOG)[b"m"], False)
+    expected = memory.decode("ascii").upper() + " "
+    ink, bg = bytes.fromhex("e3ecfd"), bytes.fromhex("0b1322")
+
+    def matches(top):
+        for index, letter in enumerate(expected):
+            for dy, bits in enumerate(font[letter]):
+                for dx in range(5):
+                    x = (12 + index*6 + dx) * scale
+                    color = ink if bits & (16 >> dx) else bg
+                    if sample(x, (top+dy)*scale) != color:
+                        return False
+        return True
+
+    if not any(matches(46 + row*11) for row in range(min(52, (height//scale-74)//11))):
+        raise RuntimeError("Visible free page count does not match the serial reply")
+
+
+def test_keyboard(sock, path, read_line, vm):
+    with sock:
+        sock.settimeout(5)
+        with sock.makefile("rb") as feed:
+            def receive():
+                raw = feed.readline(65537)
+                if not raw or len(raw) > 65536:
+                    raise RuntimeError("Invalid QMP reply")
+                return json.loads(raw)
+
+            def command(name, **args):
+                packet = {"execute": name, "arguments": args, "id": name}
+                sock.sendall(json.dumps(packet).encode() + b"\n")
+                for _ in range(64):
+                    reply = receive()
+                    if "event" in reply:
+                        continue
+                    if reply.get("id") != name or "return" not in reply:
+                        raise RuntimeError(f"QMP rejected {name}: {reply}")
+                    return
+                raise RuntimeError("QMP event limit")
+
+            if "QMP" not in receive():
+                raise RuntimeError("Missing QMP greeting")
+            command("qmp_capabilities")
+            # Hold M for two make codes. Backspace removes the repeat, then
+            # E M and Enter must dispatch MEM. No serial command is sent here.
+            strokes = [("m", True), ("m", True), ("m", False)]
+            strokes += [(key, down) for key in ("backspace", "e", "m", "ret")
+                        for down in (True, False)]
+            events = [{"type": "key", "data": {"down": down,
+                       "key": {"type": "qcode", "data": key}}} for key, down in strokes]
+            command("input-send-event", events=events)
+            memory = read_line()
+            check_line(memory, dict(DIALOG)[b"m"], False)
+            vm.stdin.write(b"o")
+            vm.stdin.flush()
+            counts = read_line()
+            if counts != b"PS2 down=5 up=5 repeat=1 lost=0":
+                raise RuntimeError(f"Unexpected keyboard evidence: {counts!r}")
+            command("screendump", filename=str(path.resolve()))
+            check_screen(path, memory)
+            return {"keyboard_memory": memory.decode(), "keys": counts.decode(),
+                    "screen_sha256": digest(path)}
+
+
+def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
     # Read a fresh pipe, never a saved log. Do not send the next command
     # until the previous command has produced its complete response.
     pending = bytearray()
@@ -170,6 +322,10 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
         for pattern in START[1:]:
             check_line(read_line(), pattern, headless)
         replies = {}
+        if console:
+            if pending or selector.select(0):
+                raise RuntimeError("Unsolicited output before keyboard test")
+            replies.update(test_keyboard(*console, read_line, vm))
         for command, pattern in DIALOG:
             if pending or selector.select(0):
                 raise RuntimeError("Unsolicited monitor output")
@@ -178,7 +334,34 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        free = int(replies["m"].split()[-1])
+        check_user(replies["z"].encode(), free)
+        check_ipc(replies["n"].encode(), free)
+        if fault == b"u":
+            # Use one headless boot for the extended test. Prove we returned
+            # to the same monitor and can still select the initial task.
+            for key in (b"k", b"s", b"z", b"n"):
+                if pending or selector.select(0):
+                    raise RuntimeError("Unsolicited context-switch response")
+                vm.stdin.write(key)
+                vm.stdin.flush()
+                line = read_line()
+                if key == b"k":
+                    check_preemption(line)
+                    replies["k"] = line.decode()
+                elif key == b"z":
+                    check_user(line, free)
+                    replies["user_after_preemption"] = line.decode()
+                elif key == b"n":
+                    check_ipc(line, free)
+                    replies["ipc_after_preemption"] = line.decode()
+                else:
+                    check_line(line, dict(DIALOG)[b"s"], headless)
+                    replies["after_preemption"] = line.decode()
+        if console and replies["keyboard_memory"] != replies["m"]:
+            raise RuntimeError("Keyboard and serial memory replies disagree")
         check_stack(replies["r"])
+        check_clock(replies)
         check_frames(replies)
         if pending or selector.select(0):
             raise RuntimeError("Unsolicited output before fault probe")
@@ -196,7 +379,7 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
 
 def boot(disk, code, seed, out, ram, headless, fault):
     out.mkdir()
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
         nvram = Path(temp) / "vars.fd"
         shutil.copyfile(seed, nvram)
         args = ["qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
@@ -205,15 +388,29 @@ def boot(disk, code, seed, out, ram, headless, fault):
                 "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
                 "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
                 "-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
+        console = None
+        inherited = ()
         if not headless:
             args += ["-device", "VGA"]
+            if fault == b"g":
+                # Use a private, already connected pair. No listening socket,
+                # filesystem path or network access is required.
+                control, guest = socket.socketpair()
+                cleanup.callback(control.close)
+                cleanup.callback(guest.close)
+                inherited = (guest.fileno(),)
+                args += ["-chardev", f"socket,id=control,fd={guest.fileno()}",
+                         "-mon", "chardev=control,mode=control"]
+                console = (control, out / "console.ppm")
         if os.environ.get("QEMU_BIOS_DIR"):
             args += ["-L", os.environ["QEMU_BIOS_DIR"]]
         with (out / "qemu.stderr").open("xb") as err, (out / "serial.log").open("xb") as log:
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=err, bufsize=0) as vm:
+                                  stderr=err, bufsize=0, pass_fds=inherited) as vm:
+                if console:
+                    guest.close()
                 try:
-                    replies = interact(vm, log, headless, fault=fault)
+                    replies = interact(vm, log, headless, fault=fault, console=console)
                 finally:
                     if vm.poll() is None:
                         vm.terminate()

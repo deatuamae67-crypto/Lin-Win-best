@@ -18,7 +18,16 @@ pub const IST2_TOP: u64 = BASE + IST2_SLOT as u64 * PAGE_SIZE + IST_BYTES;
 // address and this high alias must be writable and non-executable.
 const PROBE_SLOT: usize = IST2_SLOT + IST_PAGES + 1;
 pub const PROBE: u64 = BASE + PROBE_SLOT as u64 * PAGE_SIZE;
-pub const FRAME_COUNT: usize = TABLES + STACK_PAGES + 2 * IST_PAGES + 1;
+const PROBE_INDEX: usize = TABLES + STACK_PAGES + 2 * IST_PAGES;
+const TASK_PAGES: usize = 8;
+const FIRST_TASK_SLOT: usize = PROBE_SLOT + 2;
+const SECOND_TASK_SLOT: usize = FIRST_TASK_SLOT + TASK_PAGES + 1;
+pub const TASK_BYTES: u64 = TASK_PAGES as u64 * PAGE_SIZE;
+pub const TASK_TOP: [u64; 2] = [
+    BASE + (FIRST_TASK_SLOT + TASK_PAGES) as u64 * PAGE_SIZE,
+    BASE + (SECOND_TASK_SLOT + TASK_PAGES) as u64 * PAGE_SIZE,
+];
+pub const FRAME_COUNT: usize = PROBE_INDEX + 1 + 2 * TASK_PAGES;
 const NX: u64 = 1 << 63;
 
 pub struct StackLayout {
@@ -54,6 +63,10 @@ impl StackLayout {
         self.frames[index]
     }
 
+    pub fn probe_alias(&self) -> u64 {
+        self.frames[PROBE_INDEX]
+    }
+
     pub fn root(&self) -> Result<u64, Error> {
         cr3_value::encode(self.frames[0], 0, false).ok_or(Error::Invalid)
     }
@@ -77,7 +90,11 @@ impl StackLayout {
         } else if (IST2_SLOT..IST2_SLOT + IST_PAGES).contains(&slot) {
             STACK_PAGES + IST_PAGES + (slot - IST2_SLOT)
         } else if slot == PROBE_SLOT {
-            STACK_PAGES + 2 * IST_PAGES
+            PROBE_INDEX - TABLES
+        } else if (FIRST_TASK_SLOT..FIRST_TASK_SLOT + TASK_PAGES).contains(&slot) {
+            PROBE_INDEX - TABLES + 1 + (slot - FIRST_TASK_SLOT)
+        } else if (SECOND_TASK_SLOT..SECOND_TASK_SLOT + TASK_PAGES).contains(&slot) {
+            PROBE_INDEX - TABLES + 1 + TASK_PAGES + (slot - SECOND_TASK_SLOT)
         } else {
             return Ok(0);
         };
@@ -160,6 +177,9 @@ mod tests {
                 || (IST1_TOP - IST_BYTES..IST1_TOP).contains(&addr)
                 || (IST2_TOP - IST_BYTES..IST2_TOP).contains(&addr)
                 || addr == PROBE
+                || TASK_TOP
+                    .iter()
+                    .any(|&top| (top - TASK_BYTES..top).contains(&addr))
             {
                 assert_eq!(entry, layout.physical(next) | NX | 3);
                 next += 1;
@@ -168,7 +188,16 @@ mod tests {
             }
         }
         assert_eq!(next, FRAME_COUNT);
-        for guard in [BASE, TOP, IST1_TOP, IST2_TOP] {
+        assert_eq!(layout.leaf(PROBE_SLOT), Ok(layout.probe_alias() | NX | 3));
+        for guard in [
+            BASE,
+            TOP,
+            IST1_TOP,
+            IST2_TOP,
+            PROBE + PAGE_SIZE,
+            TASK_TOP[0],
+            TASK_TOP[1],
+        ] {
             assert_eq!(layout.leaf(((guard - BASE) / PAGE_SIZE) as usize), Ok(0));
         }
     }
