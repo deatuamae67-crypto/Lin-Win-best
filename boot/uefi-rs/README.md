@@ -40,6 +40,10 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `x` / `y` | Attempt instruction fetch through the high / identity data alias and halt |
 | `g` | Read the lower supervisor stack guard, report vector 14 and halt |
 | `u` | Execute UD2, report vector 6 and halt |
+| `h` | Read live heap block count and gap statistics |
+| `k` | Run the [10,000-interrupt context test](../../docs/irq-preemption.md) |
+| `i` | Sample the transmit-ready bit on COM1 and report the IRQ clock |
+| `j` | Wait up to three ticks for COM1 input without consuming it |
 
 The interactive monitor also accepts `p` for PCI inventory, `d` for a
 legacy ATA read and `q` to halt. The default virtio disk is not an ATA disk.
@@ -97,8 +101,8 @@ switches to IST1 on entry and to a separate IST2 for a double fault. Stubs
 preserve integer registers and normalize the hardware error code. Fatal
 traps report vector, error, bootstrap task, RIP, CR2, saved RSP, frame
 address and flags on COM1. Only a page fault gives CR2 diagnostic meaning.
-The monitor has a single bootstrap task. It does not resume a faulting
-instruction, handle IRQs or save a resumable SIMD context.
+The monitor normally runs on the bootstrap task. It does not resume a faulting
+instruction or save a resumable SIMD context. IRQ0 uses a separate handler.
 
 Each boot checks writes and reads through opposite addresses of the same
 data frame before reporting the targets. The guest and host check each
@@ -107,7 +111,32 @@ Unexpected faults, including execution of the fallback UD2 in a data
 page, are rejected. The guest deliberately halts. Double faults were
 not injected.
 
+## Clock and device deadlines
+
+On legacy PC hardware the bootstrap CPU remaps the two 8259 controllers
+and enables only IRQ0. The PIT requests a nominal 100 Hz. The interrupt
+handler checks the master in-service bit before incrementing a 64-bit
+counter and acknowledging the interrupt. The monitor verifies three
+delivered ticks before reporting that the clock is active.
+
+The serial tests require a ready transmitter, then an idle receiver with
+no input from the host. A timeout requires at least three new ticks.
+Poll exhaustion or a stopped clock cannot pass as a timeout. The counter
+uses modular deadlines shorter than half its range. Firmware without an
+operational legacy timer gets a warning and polled serial interaction.
+The automated boot check rejects that fallback.
+
 ## Evidence and limits
+
+Source `5e3c743` passed 96 Rust tests per profile, 11 host tests, the C
+ABI check and six QEMU/OVMF boots. Both clean EFI builds produced SHA-256
+`5bb6ae4929c765d7e1696e91edd393b5ee4d1ad82e8d3a3ab4f0d035b6fa8ab2`.
+A combined test with the heap at `8909f21` passed 102 Rust tests per profile,
+12 host tests and all six boots. Across both sets COM1 was ready at tick 3,
+and silent input timed out at tick 6. The saved exception flags showed IF
+set before every deliberate fault. No elapsed wall-time accuracy is claimed.
+
+### Earlier write and execute protection baseline
 
 Two clean builds of `eec16c9` produced the same EFI SHA-256
 `82689f29e90c234ff23ad21f24e77eb7169657285de3c49d543aeaca42fab0a2`.
@@ -170,6 +199,7 @@ corresponding page counts were 53281, 118857 and 249889. Values can change
 with firmware. The runner records image, EFI, firmware and transcript hashes
 in `report.json`. FAT timestamps may change between builds.
 
-The monitor retains some firmware mappings and has no
-preemptive task switch, user-mode process, persistent filesystem or desktop.
+The monitor keeps a restricted identity mapping. Timer-based kernel task
+switching is exercised by `k`. It has no user-mode process, persistent
+filesystem or desktop.
 The test covers the independent VM target only. No physical PC is qualified.
