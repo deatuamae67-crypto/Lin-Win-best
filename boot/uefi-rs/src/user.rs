@@ -19,15 +19,17 @@ static ACTIVE: AtomicPtr<Run> = AtomicPtr::new(ptr::null_mut());
 static RETURN_SP: AtomicU64 = AtomicU64::new(0);
 static RETURN_ROOT: AtomicU64 = AtomicU64::new(0);
 
-#[repr(align(16))]
-struct Legacy([u8; 512]);
+#[repr(C, align(16))]
+struct Legacy {
+    _image: [u8; 512],
+}
 static CLEAN: Legacy = {
     let mut fx = [0; 512];
     fx[0] = 0x7f;
     fx[1] = 3;
     fx[24] = 0x80;
     fx[25] = 0x1f;
-    Legacy(fx)
+    Legacy { _image: fx }
 };
 
 // Win64 entry arguments are root, user PC and stack top. Retain the exact

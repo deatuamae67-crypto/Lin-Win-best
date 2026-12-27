@@ -70,6 +70,18 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             smoke.check_exception(reply(), b"u")
 
+    def test_user_roundtrip_needs_fault_isolation_and_all_frames_back(self):
+        line = (b"User CPL3 write=Ring3 rejected=3 exit=7 fault=14/4 protected=14/5 "
+                b"resumed=Ring3 free=4096/4096")
+        smoke.check_user(line, 4096)
+        for old, new in [(b"4096/4096", b"4096/4095"), (b"14/4", b"14/0"),
+                         (b"14/5", b"14/4"), (b"resumed=Ring3", b""),
+                         (b"rejected=3", b"rejected=2"), (b"CPL3", b"CPL0")]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_user(line.replace(old, new), 4096)
+        with self.assertRaises(RuntimeError):
+            smoke.check_user(line, 4101)
+
     def test_preemption_needs_two_progressing_workers_and_exact_counts(self):
         line = (b"Preempt irq=10000 slices=4950,5050 progress=89000,90000 "
                 b"advances=4948,5049 wake=301 GPR+XMM ok")
