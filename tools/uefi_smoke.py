@@ -1,5 +1,6 @@
 """Build disposable FAT media and exercise the independent x64 monitor under OVMF."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -208,10 +209,9 @@ def check_screen(path):
         raise RuntimeError("No console header, prompt or second output line")
 
 
-def test_keyboard(connection, path, read_line, vm):
-    with socket.socket(socket.AF_UNIX) as sock:
+def test_keyboard(sock, path, read_line, vm):
+    with sock:
         sock.settimeout(5)
-        sock.connect(str(connection))
         with sock.makefile("rb") as feed:
             def receive():
                 raw = feed.readline(65537)
@@ -349,7 +349,7 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g", console=None):
 
 def boot(disk, code, seed, out, ram, headless, fault):
     out.mkdir()
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as cleanup:
         nvram = Path(temp) / "vars.fd"
         shutil.copyfile(seed, nvram)
         args = ["qemu-system-x86_64", "-machine", "q35", "-accel", "tcg",
@@ -359,17 +359,26 @@ def boot(disk, code, seed, out, ram, headless, fault):
                 "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
                 "-drive", f"if=virtio,format=raw,snapshot=on,file={disk}"]
         console = None
+        inherited = ()
         if not headless:
             args += ["-device", "VGA"]
             if fault == b"g":
-                control = Path(temp) / "monitor.sock"
-                args += ["-qmp", f"unix:{control},server=on,wait=off"]
+                # Use a private, already connected pair. No listening socket,
+                # filesystem path or network access is required.
+                control, guest = socket.socketpair()
+                cleanup.callback(control.close)
+                cleanup.callback(guest.close)
+                inherited = (guest.fileno(),)
+                args += ["-chardev", f"socket,id=control,fd={guest.fileno()}",
+                         "-mon", "chardev=control,mode=control"]
                 console = (control, out / "console.ppm")
         if os.environ.get("QEMU_BIOS_DIR"):
             args += ["-L", os.environ["QEMU_BIOS_DIR"]]
         with (out / "qemu.stderr").open("xb") as err, (out / "serial.log").open("xb") as log:
             with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=err, bufsize=0) as vm:
+                                  stderr=err, bufsize=0, pass_fds=inherited) as vm:
+                if console:
+                    guest.close()
                 try:
                     replies = interact(vm, log, headless, fault=fault, console=console)
                 finally:
