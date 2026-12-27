@@ -29,6 +29,8 @@ START = (
 TARGETS = rb"Protection targets: write=([0-9]+) high=([0-9]+) low=([0-9]+)"
 USER_RESULT = (rb"User CPL3 write=Ring3 rejected=3 exit=7 fault=14/4 protected=14/5 "
                rb"resumed=Ring3 free=([0-9]+)/([0-9]+)")
+IPC_RESULT = (rb"IPC CPL3 cycles=16 sender=8 receiver=9 data=PINGPONG "
+              rb"free=([0-9]+)/([0-9]+)")
 DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
     (b"m", rb"Free pages: [1-9][0-9]*"),
@@ -43,6 +45,7 @@ DIALOG = (
     (b"j", rb"UART RX start=([0-9]+) end=([0-9]+) timeout"),
     (b"t", TARGETS),
     (b"z", USER_RESULT),
+    (b"n", IPC_RESULT),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
 
@@ -95,6 +98,12 @@ def check_stack(reply):
     if not (1024**2 <= root < 1 << 47 and root % 4096 == 0 and
             base + 4096 <= sp < base + 17 * 4096):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
+
+
+def check_ipc(line, free):
+    match = re.fullmatch(IPC_RESULT, line)
+    if not match or free < 5 or tuple(map(int, match.groups())) != (free, free):
+        raise RuntimeError("Incorrect process message exchange or frame leak")
 
 
 def check_user(line, free):
@@ -220,10 +229,11 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
             replies[command.decode()] = reply.decode()
         free = int(replies["m"].split()[-1])
         check_user(replies["z"].encode(), free)
+        check_ipc(replies["n"].encode(), free)
         if fault == b"u":
             # Use one headless boot for the extended test. Prove we returned
             # to the same monitor and can still select the initial task.
-            for key in (b"k", b"s", b"z"):
+            for key in (b"k", b"s", b"z", b"n"):
                 if pending or selector.select(0):
                     raise RuntimeError("Unsolicited context-switch response")
                 vm.stdin.write(key)
@@ -235,6 +245,9 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
                 elif key == b"z":
                     check_user(line, free)
                     replies["user_after_preemption"] = line.decode()
+                elif key == b"n":
+                    check_ipc(line, free)
+                    replies["ipc_after_preemption"] = line.decode()
                 else:
                     check_line(line, dict(DIALOG)[b"s"], headless)
                     replies["after_preemption"] = line.decode()

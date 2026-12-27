@@ -70,6 +70,18 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             smoke.check_exception(reply(), b"u")
 
+    def test_ipc_roundtrip_needs_order_identity_and_recovery(self):
+        line = (b"IPC CPL3 cycles=16 sender=8 receiver=9 data=PINGPONG "
+                b"free=8192/8192")
+        smoke.check_ipc(line, 8192)
+        for old, new in [(b"8192/8192", b"8192/8191"), (b"PINGPONG", b"PONGPING"),
+                         (b"cycles=16", b"cycles=1"), (b"sender=8", b"sender=9"),
+                         (b"receiver=9", b"receiver=8")]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_ipc(line.replace(old, new), 8192)
+        with self.assertRaises(RuntimeError):
+            smoke.check_ipc(line, 8193)
+
     def test_user_roundtrip_needs_fault_isolation_and_all_frames_back(self):
         line = (b"User CPL3 write=Ring3 rejected=3 exit=7 fault=14/4 protected=14/5 "
                 b"resumed=Ring3 free=4096/4096")
