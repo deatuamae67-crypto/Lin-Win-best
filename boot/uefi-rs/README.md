@@ -41,6 +41,7 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `g` | Read the lower supervisor stack guard, report vector 14 and halt |
 | `u` | Execute UD2, report vector 6 and halt |
 | `h` | Read live heap block count and gap statistics |
+| `n` | Run [two-process messaging](../../docs/executive-ipc.md) and check handle cleanup |
 | `z` | Run the [user-mode diagnostic](../../docs/first-user-task.md), including two contained faults |
 | `k` | Run the [10,000-interrupt context test](../../docs/irq-preemption.md) |
 | `i` | Sample the transmit-ready bit on COM1 and report the IRQ clock |
