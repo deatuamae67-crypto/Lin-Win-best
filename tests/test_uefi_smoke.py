@@ -70,6 +70,18 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             smoke.check_exception(reply(), b"u")
 
+    def test_preemption_needs_two_progressing_workers_and_exact_counts(self):
+        line = (b"Preempt irq=10000 slices=4950,5050 progress=89000,90000 "
+                b"advances=4948,5049 wake=301 GPR+XMM ok")
+        smoke.check_preemption(line)
+        for old, new in [(b"irq=10000", b"irq=9999"), (b"4950,5050", b"5000,5000"),
+                         (b"89000", b"0"), (b"90000", b"1"), (b"4948", b"2475"),
+                         (b"5049", b"5051"), (b"301", b"300"), (b"GPR+XMM", b"GPR")]:
+            with self.subTest(old=old), self.assertRaises(RuntimeError):
+                smoke.check_preemption(line.replace(old, new))
+        with self.assertRaises(RuntimeError):
+            smoke.check_preemption(line + b" replay")
+
     def test_uart_timeout_needs_delivered_ticks(self):
         replies = {"i": "UART TX start=40 end=40 ready",
                    "j": "UART RX start=41 end=44 timeout"}

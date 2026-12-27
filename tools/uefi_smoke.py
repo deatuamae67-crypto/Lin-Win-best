@@ -94,6 +94,17 @@ def check_stack(reply):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
+def check_preemption(line):
+    m = re.fullmatch(rb"Preempt irq=10000 slices=4950,5050 progress=([0-9]+),([0-9]+) "
+                     rb"advances=([0-9]+),([0-9]+) wake=301 GPR\+XMM ok", line)
+    if not m:
+        raise RuntimeError(f"Missing IRQ preemption evidence: {line[:240]!r}")
+    a, b, na, nb = map(int, m.groups())
+    for count, advances, total in ((a, na, 4950), (b, nb, 5050)):
+        if not (total // 2 < advances <= total and advances <= count < 1 << 64):
+            raise RuntimeError("Insufficient independent task progress")
+
+
 def check_clock(replies):
     # Send no other input while the guest samples RX. A spin budget being
     # exhausted without any IRQs is a separate failure, never a clock tick.
@@ -198,6 +209,21 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
             reply = read_line()
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
+        if fault == b"u":
+            # Use one headless boot for the extended test. Prove we returned
+            # to the same monitor and can still select the initial task.
+            for key in (b"k", b"s"):
+                if pending or selector.select(0):
+                    raise RuntimeError("Unsolicited context-switch response")
+                vm.stdin.write(key)
+                vm.stdin.flush()
+                line = read_line()
+                if key == b"k":
+                    check_preemption(line)
+                    replies["k"] = line.decode()
+                else:
+                    check_line(line, dict(DIALOG)[b"s"], headless)
+                    replies["after_preemption"] = line.decode()
         check_stack(replies["r"])
         check_clock(replies)
         check_frames(replies)
