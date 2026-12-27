@@ -123,6 +123,14 @@ class MonitorTests(unittest.TestCase):
                 smoke.check_frames({**replies, "b": f"Allocated frame: {address} free=4096",
                                     "f": f"Released frame: {address} free=4097"})
 
+    def test_heap_must_be_whole_after_boot_log_read(self):
+        pattern = dict(smoke.DIALOG)[b"h"]
+        for line in (b"Heap: blocks=1 free=16128 largest=16128",
+                     b"Heap: blocks=0 free=16384 largest=4096",
+                     b"Heap: blocks=0 free=16383 largest=16383"):
+            with self.assertRaises(RuntimeError):
+                smoke.check_line(line, pattern, False)
+
     def test_disk_must_be_new(self):
         with tempfile.TemporaryDirectory() as root:
             disk = Path(root) / "existing"

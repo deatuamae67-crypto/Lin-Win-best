@@ -23,6 +23,7 @@ START = (
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
+    rb"INFO heap fragmented free=8192 largest=4096 restored=16384 \(h for heap stats\)",
     rb"INFO executive monitor ready; press \? for commands",
 )
 TARGETS = rb"Protection targets: write=([0-9]+) high=([0-9]+) low=([0-9]+)"
@@ -30,6 +31,7 @@ DIALOG = (
     (b"?", rb"\? help \| m memory \| l boot log \| s scheduler .*q halt"),
     (b"m", rb"Free pages: [1-9][0-9]*"),
     (b"l", rb"Lin-Win executive online"),
+    (b"h", rb"Heap: blocks=0 free=16384 largest=16384"),
     (b"s", rb"Selected thread: 1"),
     (b"a", rb"ACPI XSDT: [1-9][0-9]*"),
     (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
