@@ -214,7 +214,7 @@ impl Screen {
     }
 }
 
-pub fn init(info: &BootInfo, keyboard: bool) {
+pub fn init(info: &BootInfo, keyboard: bool, uart: bool) {
     if !info.valid()
         || info.framebuffer == 0
         || info.width < 640
@@ -259,10 +259,11 @@ pub fn init(info: &BootInfo, keyboard: bool) {
             w - 90 * s,
             12 * s,
             s,
-            if keyboard {
-                b"PS/2 + COM1"
-            } else {
-                b"COM1 ONLY"
+            match (keyboard, uart) {
+                (true, true) => b"PS/2 + COM1",
+                (true, false) => b"PS/2 ONLY",
+                (false, true) => b"COM1 ONLY",
+                (false, false) => b"NO INPUT",
             },
             CYAN,
         );

@@ -356,6 +356,7 @@ extern "C" {
     fn hal_serial_write_bytes(p: *const u8, n: usize);
     fn hal_halt_forever() -> !;
     fn hal_serial_read_byte() -> i32;
+    fn hal_serial_present() -> i32;
     fn hal_ps2_init() -> i32;
     fn hal_ps2_read_byte() -> i32;
     fn hal_cpu_relax();
@@ -459,7 +460,9 @@ fn monitor(
     let mut keys = linwin_executive::ps2_keys::Keyboard::<32>::new();
     let mut line = linwin_executive::ps2_keys::Line::new();
     let mut heap = heap_boot::init(&mut scheduler);
-    display::init(info, keyboard);
+    // SAFETY: the bootstrap CPU initialized the legacy serial port above.
+    let uart = unsafe { hal_serial_present() } != 0;
+    display::init(info, keyboard, uart);
     let mut channel = linwin_executive::channel::Channel::<2>::new();
     serial(b"INFO executive monitor ready; press ? for commands\n");
     if keyboard {
@@ -475,7 +478,7 @@ fn monitor(
                 keys.feed(raw as u8);
             }
         }
-        let mut key = unsafe { hal_serial_read_byte() };
+        let mut key = if uart { unsafe { hal_serial_read_byte() } } else { -1 };
         let from_keyboard = key < 0;
         if from_keyboard {
             while let Some(event) = keys.pop() {
