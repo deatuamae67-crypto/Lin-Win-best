@@ -433,10 +433,13 @@ fn monitor(
     pool: &mut linwin_executive::frames::Frames<'_, 256>,
     root: u64,
     sp: u64,
+    probe_alias: u64,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     // SAFETY: single-CPU entry from the validated private stack with IF clear.
     unsafe { exceptions::install(pool) }
+    // SAFETY: this exclusive frame has both mappings for the lifetime of the monitor.
+    unsafe { exceptions::verify_alias(probe_alias) }
     let mut held = [0u64; 16];
     let mut depth = 0usize;
     let mut fs = MemFs::<4, 256>::new();
@@ -469,7 +472,7 @@ fn monitor(
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -512,6 +515,10 @@ fn monitor(
  100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");match linwin_executive::partition::mbr(&sector){Ok(parts)=>{for part in parts.iter().flatten(){serial(b"Partition type=");hex(part.kind as u32);serial(b" first=");decimal(part.first as u64);serial(b" sectors=");decimal(part.sectors as u64);serial(b"\n");}},Err(_)=>serial(b"Invalid or unsupported MBR\n")}}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
  103=>exceptions::probe_guard(),
  117=>exceptions::probe_opcode(),
+ 116=>exceptions::targets(),
+ 119=>exceptions::probe_write(),
+ 120=>exceptions::probe_execute(true),
+ 121=>exceptions::probe_execute(false),
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }

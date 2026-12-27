@@ -10,11 +10,13 @@ use linwin_executive::{
     exception_vector,
     frames::Frames,
     gdt, idt_gate,
-    stack_map::{BASE, BOTTOM, IST1_TOP, IST2_TOP, IST_BYTES, TOP},
+    stack_map::{BASE, BOTTOM, IST1_TOP, IST2_TOP, IST_BYTES, PROBE, TOP},
     tss_descriptor,
 };
 
 static CURRENT: AtomicU64 = AtomicU64::new(0);
+static ALIAS_LOW: AtomicU64 = AtomicU64::new(0);
+static ARMED: AtomicU64 = AtomicU64::new(0);
 
 pub fn bootstrap_task(id: u64) {
     CURRENT.store(id, Ordering::Relaxed);
@@ -81,6 +83,16 @@ lw_guard_read:
     .globl lw_invalid_opcode
 lw_invalid_opcode:
     ud2
+    .globl lw_probe_write
+lw_probe_write:
+    mov al, [rcx]
+    .globl lw_write_site
+lw_write_site:
+    mov [rcx], al
+    ud2
+    .globl lw_probe_execute
+lw_probe_execute:
+    jmp rcx
 "#,
     mask = const error_mask(),
     report = sym report,
@@ -91,6 +103,9 @@ extern "efiapi" {
     fn lw_trap();
     fn lw_guard_read(address: u64) -> !;
     fn lw_invalid_opcode() -> !;
+    fn lw_probe_write(address: u64) -> !;
+    fn lw_write_site();
+    fn lw_probe_execute(address: u64) -> !;
 }
 
 #[repr(C)]
@@ -116,11 +131,21 @@ extern "efiapi" fn report(frame: &Saved, cr2: u64) -> ! {
         && cr2 == BASE
         && frame.registers[12] == BASE;
     let opcode = frame.vector == 6 && frame.rip == lw_invalid_opcode as usize as u64;
+    let armed = ARMED.load(Ordering::Relaxed);
+    // Present page + supervisor write, or present page + instruction fetch.
+    // The address, fault site and saved first argument must all agree.
+    let protected = frame.vector == 14
+        && frame.rip == cr2
+        && cr2 == armed
+        && frame.registers[12] == armed
+        && armed != 0
+        && ((frame.error == 3 && armed == lw_write_site as usize as u64)
+            || (frame.error == 17
+                && (armed == PROBE || armed == ALIAS_LOW.load(Ordering::Relaxed))));
     if on_ist
         && frame.cs == 8
-        && frame.error == 0
         && (BOTTOM..TOP).contains(&frame.rsp)
-        && (guard || opcode)
+        && ((armed == 0 && frame.error == 0 && (guard || opcode)) || protected)
     {
         serial(b"Probe fault");
     } else {
@@ -155,6 +180,63 @@ pub fn probe_guard() -> ! {
 pub fn probe_opcode() -> ! {
     // SAFETY: the invalid opcode handler is live and cannot return.
     unsafe { lw_invalid_opcode() }
+}
+
+/// # Safety
+/// Both addresses name one reserved RAM frame. There must be no live Rust
+/// references to that page and no other CPU touching it.
+pub unsafe fn verify_alias(low: u64) {
+    if low < 0x100000 || low >= 1 << 47 || low & 4095 != 0 {
+        stop();
+    }
+    let identity = low as *mut u16;
+    let high = PROBE as *mut u16;
+    // SAFETY: check both directions without borrowing aliased memory. Leave
+    // UD2 in the data frame so a missed NX fault yields a rejected vector.
+    unsafe {
+        ptr::write_volatile(identity, 0x51ad);
+        if ptr::read_volatile(high) != 0x51ad {
+            stop();
+        }
+        ptr::write_volatile(high, 0x0b0f);
+        if ptr::read_volatile(identity) != 0x0b0f {
+            stop();
+        }
+    }
+    ALIAS_LOW.store(low, Ordering::Relaxed);
+}
+
+pub fn targets() {
+    serial(b"Protection targets: write=");
+    decimal(lw_write_site as usize as u64);
+    serial(b" high=");
+    decimal(PROBE);
+    serial(b" low=");
+    decimal(ALIAS_LOW.load(Ordering::Relaxed));
+    serial(b"\n");
+}
+
+pub fn probe_write() -> ! {
+    let code = lw_write_site as usize as u64;
+    ARMED.store(code, Ordering::SeqCst);
+    // SAFETY: the target is exactly the write instruction. Attempt to store
+    // the same byte. If the CPU allows the store, UD2 fails the probe.
+    unsafe { lw_probe_write(code) }
+}
+
+pub fn probe_execute(high: bool) -> ! {
+    let target = if high {
+        PROBE
+    } else {
+        ALIAS_LOW.load(Ordering::Relaxed)
+    };
+    if target == 0 {
+        stop();
+    }
+    ARMED.store(target, Ordering::SeqCst);
+    // SAFETY: the only two targets are the verified aliases of a dedicated
+    // page containing UD2. Neither the expected fault nor the fallback returns.
+    unsafe { lw_probe_execute(target) }
 }
 
 #[repr(C, packed)]

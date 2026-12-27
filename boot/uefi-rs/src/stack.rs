@@ -1,5 +1,5 @@
 //! Single-CPU transition from the x64 UEFI identity map to a private PML4.
-//! Only a checked identity subtree and the guarded stacks survive the switch.
+//! Only a checked identity subtree, guarded stacks and a data probe are mapped.
 use core::{arch::asm, ptr};
 use linwin_executive::{
     boot::{AcpiInfo, BootInfo},
@@ -125,7 +125,7 @@ pub unsafe fn enter<'a>(
         pool,
         layout,
     };
-    // SAFETY: the copied root preserves the current instruction stream and
+    // SAFETY: the new root preserves the current instruction stream and
     // the old stack holding context. The new aligned RSP points just above
     // sixteen mapped pages. Reserve 32 bytes of Win64 home space before CALL.
     // The continuation never returns or unwinds through the old frame.
@@ -181,5 +181,12 @@ extern "efiapi" fn start(context: &mut Context<'_>) -> ! {
     }
     super::serial(b"INFO private CR3 and guarded NX stack active\n");
     super::serial(b"INFO supervisor W^X and CR0.WP active\n");
-    super::monitor(context.info, context.acpi, &mut context.pool, root, sp)
+    super::monitor(
+        context.info,
+        context.acpi,
+        &mut context.pool,
+        root,
+        sp,
+        layout.physical(FRAME_COUNT - 1),
+    )
 }

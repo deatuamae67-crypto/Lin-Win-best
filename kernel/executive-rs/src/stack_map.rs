@@ -14,7 +14,11 @@ const IST1_SLOT: usize = STACK_PAGES + 2;
 const IST2_SLOT: usize = IST1_SLOT + IST_PAGES + 1;
 pub const IST1_TOP: u64 = BASE + IST1_SLOT as u64 * PAGE_SIZE + IST_BYTES;
 pub const IST2_TOP: u64 = BASE + IST2_SLOT as u64 * PAGE_SIZE + IST_BYTES;
-pub const FRAME_COUNT: usize = TABLES + STACK_PAGES + 2 * IST_PAGES;
+// A dedicated data frame beyond the second IST guard. Both its identity
+// address and this high alias must be writable and non-executable.
+const PROBE_SLOT: usize = IST2_SLOT + IST_PAGES + 1;
+pub const PROBE: u64 = BASE + PROBE_SLOT as u64 * PAGE_SIZE;
+pub const FRAME_COUNT: usize = TABLES + STACK_PAGES + 2 * IST_PAGES + 1;
 const NX: u64 = 1 << 63;
 
 pub struct StackLayout {
@@ -72,6 +76,8 @@ impl StackLayout {
             STACK_PAGES + (slot - IST1_SLOT)
         } else if (IST2_SLOT..IST2_SLOT + IST_PAGES).contains(&slot) {
             STACK_PAGES + IST_PAGES + (slot - IST2_SLOT)
+        } else if slot == PROBE_SLOT {
+            STACK_PAGES + 2 * IST_PAGES
         } else {
             return Ok(0);
         };
@@ -153,6 +159,7 @@ mod tests {
             if (BOTTOM..TOP).contains(&addr)
                 || (IST1_TOP - IST_BYTES..IST1_TOP).contains(&addr)
                 || (IST2_TOP - IST_BYTES..IST2_TOP).contains(&addr)
+                || addr == PROBE
             {
                 assert_eq!(entry, layout.physical(next) | NX | 3);
                 next += 1;
