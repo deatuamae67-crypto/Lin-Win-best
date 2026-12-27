@@ -124,6 +124,9 @@ struct Saved {
 const _: () = assert!(size_of::<Saved>() == 22 * 8);
 
 extern "efiapi" fn report(frame: &Saved, cr2: u64) -> ! {
+    if frame.cs & 3 == 3 {
+        super::user::fault(frame.vector, frame.error, cr2);
+    }
     let at = frame as *const Saved as u64;
     let on_ist = at >= IST1_TOP - IST_BYTES && at <= IST1_TOP - size_of::<Saved>() as u64;
     let guard = frame.vector == 14
@@ -258,13 +261,21 @@ pub unsafe fn install(pool: &mut Frames<'_, 256>) {
     if frame == 0 || frame >= 1 << 47 {
         stop();
     }
-    // A single reserved page holds the 5 descriptors, the 104-byte TSS and
-    // 48 IDT slots. The hardware sets the busy bit in the GDT.
+    // A single reserved page holds the 7 descriptors, the 104-byte TSS and
+    // 129 IDT slots. The hardware sets the busy bit in the GDT.
     let gdt_base = frame;
     let tss = frame + 64;
     let idt = frame + 256;
     let [low, high] = tss_descriptor::encode(tss, 103).unwrap_or_else(|_| stop());
-    let descriptors = [0, gdt::code64(false), gdt::data(false), low, high];
+    let descriptors = [
+        0,
+        gdt::code64(false),
+        gdt::data(false),
+        low,
+        high,
+        gdt::code64(true),
+        gdt::data(true),
+    ];
     let entries = lw_vectors as usize as u64;
     if lw_trap as usize as u64 != entries + 32 * 16 {
         stop();
@@ -278,7 +289,12 @@ pub unsafe fn install(pool: &mut Frames<'_, 256>) {
             gdt_base as *mut u64,
             descriptors.len(),
         );
-        ptr::write_unaligned((tss + 4) as *mut u64, TOP);
+        // The monitor's active stack must never be reused as RSP0. The
+        // preemption exercise and this user transition are mutually exclusive.
+        ptr::write_unaligned(
+            (tss + 4) as *mut u64,
+            linwin_executive::stack_map::TASK_TOP[0],
+        );
         ptr::write_unaligned((tss + 36) as *mut u64, IST1_TOP);
         ptr::write_unaligned((tss + 44) as *mut u64, IST2_TOP);
         ptr::write_unaligned((tss + 102) as *mut u16, 104);
@@ -289,13 +305,14 @@ pub unsafe fn install(pool: &mut Frames<'_, 256>) {
             ptr::write((idt + v * 16) as *mut [u8; 16], gate);
         }
         super::clock::gates(idt);
+        ptr::write((idt + 0x80 * 16) as *mut [u8; 16], super::user::gate());
     }
     let gdtr = TablePointer {
-        limit: 39,
+        limit: 55,
         base: gdt_base,
     };
     let idtr = TablePointer {
-        limit: 48 * 16 - 1,
+        limit: 129 * 16 - 1,
         base: idt,
     };
     let cs: u16;
