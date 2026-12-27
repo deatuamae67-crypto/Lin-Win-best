@@ -1,6 +1,7 @@
 #![no_std]
 #![no_main]
 mod exceptions;
+mod protect;
 mod stack;
 use core::ffi::c_void;
 use linwin_executive::{
@@ -81,7 +82,10 @@ struct BootServices {
         unsafe extern "efiapi" fn(*mut usize, *mut u8, *mut usize, *mut usize, *mut u32) -> Status,
     allocate_pool: unsafe extern "efiapi" fn(u32, usize, *mut *mut u8) -> Status,
     free_pool: unsafe extern "efiapi" fn(*mut u8) -> Status,
-    before_exit: [usize; 19],
+    before_handle: [usize; 9],
+    handle_protocol:
+        unsafe extern "efiapi" fn(*mut c_void, *const Guid, *mut *mut c_void) -> Status,
+    before_exit: [usize; 9],
     exit_boot_services: unsafe extern "efiapi" fn(*mut c_void, usize) -> Status,
     after_exit: [usize; 10],
     locate_protocol:
@@ -92,6 +96,7 @@ const _: () = {
     use core::mem::offset_of;
     assert!(offset_of!(BootServices, get_memory_map) == 56);
     assert!(offset_of!(BootServices, allocate_pool) == 64);
+    assert!(offset_of!(BootServices, handle_protocol) == 152);
     assert!(offset_of!(BootServices, exit_boot_services) == 232);
     assert!(offset_of!(BootServices, locate_protocol) == 320);
 };
@@ -118,7 +123,42 @@ pub extern "efiapi" fn efi_main(image: *mut c_void, system: *mut SystemTable) ->
     if boot.is_null() {
         return ERROR | 2;
     }
+    use linwin_executive::wx::Text;
     serial_init();
+    // EFI_LOADED_IMAGE_PROTOCOL through the ImageSize field on x64.
+    #[repr(C)]
+    struct LoadedImage {
+        revision: u32,
+        parent: usize,
+        table: usize,
+        device: usize,
+        path: usize,
+        reserved: usize,
+        options_size: u32,
+        options: usize,
+        base: u64,
+        size: u64,
+    }
+    const _: () = assert!(core::mem::offset_of!(LoadedImage, base) == 64);
+    let loaded_guid = Guid(0x5b1b31a1, 0x9562, 0x11d2, [0x8e, 0x3f, 0, 0xa0, 0xc9, 0x69, 0x72, 0x3b]);
+    let mut loaded = core::ptr::null_mut();
+    // SAFETY: query only our own live image while firmware services are active.
+    if unsafe { ((*boot).handle_protocol)(image, &loaded_guid, &mut loaded) } != 0
+        || loaded.is_null() {
+        serial(b"ERROR loaded image protocol\n");
+        return ERROR | 3;
+    }
+    // SAFETY: successful protocol lookup returns the loaded image descriptor.
+    let image_info = unsafe { &*loaded.cast::<LoadedImage>() };
+    if image_info.base == 0 || image_info.base >= (1 << 47) || image_info.size < 4096 {
+        return ERROR | 3;
+    }
+    // SAFETY: borrow only the immutable first header page, never writable data.
+    let header = unsafe { core::slice::from_raw_parts(image_info.base as *const u8, 4096) };
+    let Ok(text) = Text::from_efi(header, image_info.base, image_info.size, efi_main as usize as u64) else {
+        serial(b"ERROR unsupported EFI code layout\n");
+        return ERROR | 3;
+    };
     let mut info = BootInfo {
         magic: BOOT_MAGIC,
         version: 1,
@@ -193,12 +233,12 @@ pub extern "efiapi" fn efi_main(image: *mut c_void, system: *mut SystemTable) ->
         unsafe { ((*console).output)(console, message.as_ptr()) };
     }
     // SAFETY: only the firmware entry passes the live system table and image.
-    unsafe { handoff(boot, image, info, rsdp) }
+    unsafe { handoff(boot, image, info, rsdp, text) }
 }
 
 // Never return to the firmware after attempting ExitBootServices. Only memory
 // services and ExitBootServices may be repeated after an invalid map key.
-unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInfo, rsdp: u64) -> ! {
+unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInfo, rsdp: u64, text: linwin_executive::wx::Text) -> ! {
     const ERROR: usize = 1usize << (usize::BITS - 1);
     const LOADER_DATA: u32 = 2;
     let mut map = core::ptr::null_mut::<u8>();
@@ -295,7 +335,7 @@ unsafe fn handoff(boot: *mut BootServices, image: *mut c_void, mut info: BootInf
         // SAFETY: the bitmap is a separate, nonempty LoaderData allocation.
         // Firmware ownership ended. Pass the only mutable reference onward.
         let bits = unsafe { core::slice::from_raw_parts_mut(bitmap, bitmap_len) };
-        kernel_entry(&info, map, acpi.as_ref(), bits)
+        kernel_entry(&info, map, acpi.as_ref(), bits, text)
     }
     serial(b"ERROR UEFI map or exit\n");
     halt()
@@ -339,7 +379,7 @@ fn paint(info: &BootInfo) {
     for y in 0..core::cmp::min(info.height, 32) {
         for x in 0..info.width {
             let offset = (y as u64 * info.stride as u64 + x as u64) * 4;
-            // SAFETY: validated GOP framebuffer extent and pixel stride; firmware mapping retained.
+            // SAFETY: validated GOP framebuffer extent and pixel stride; identity mapping retained.
             unsafe {
                 core::ptr::write_volatile((info.framebuffer + offset) as *mut u32, 0x00408040)
             }
@@ -347,7 +387,7 @@ fn paint(info: &BootInfo) {
     }
 }
 
-fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut [u8]) -> ! {
+fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut [u8], text: linwin_executive::wx::Text) -> ! {
     use linwin_executive::frames::Frames;
     // Keep firmware mappings and stack; only conventional memory is considered.
     if acpi.is_some() {
@@ -373,7 +413,7 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
         (bits.as_ptr() as u64, bits.len() as u64),
         (cr3 & 0x000f_ffff_ffff_f000, 4096),
         (rsp.saturating_sub(65536), 65536 + 4096),
-        (kernel_entry as usize as u64, 1),
+        (text.start, text.end - text.start),
         (acpi.map_or(0, |a| a.rsdp), if acpi.is_some() { 36 } else { 0 }),
         (acpi.map_or(0, |a| a.xsdt), if acpi.is_some() { 36 } else { 0 }),
     ];
@@ -384,7 +424,7 @@ fn kernel_entry(info: &BootInfo, map: &[u8], acpi: Option<&AcpiInfo>, bits: &mut
     serial(b"INFO PMM metadata initialized\n");
     // SAFETY: this is the only entry after a successful firmware handoff.
     // The map and bitmap have unique live allocations and their frames are excluded.
-    unsafe { stack::enter(info, map, acpi, pool) }
+    unsafe { stack::enter(info, map, acpi, pool, text) }
 }
 
 fn monitor(
@@ -393,10 +433,13 @@ fn monitor(
     pool: &mut linwin_executive::frames::Frames<'_, 256>,
     root: u64,
     sp: u64,
+    probe_alias: u64,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     // SAFETY: single-CPU entry from the validated private stack with IF clear.
     unsafe { exceptions::install(pool) }
+    // SAFETY: this exclusive frame has both mappings for the lifetime of the monitor.
+    unsafe { exceptions::verify_alias(probe_alias) }
     let mut held = [0u64; 16];
     let mut depth = 0usize;
     let mut fs = MemFs::<4, 256>::new();
@@ -429,7 +472,7 @@ fn monitor(
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -472,6 +515,10 @@ fn monitor(
  100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");match linwin_executive::partition::mbr(&sector){Ok(parts)=>{for part in parts.iter().flatten(){serial(b"Partition type=");hex(part.kind as u32);serial(b" first=");decimal(part.first as u64);serial(b" sectors=");decimal(part.sectors as u64);serial(b"\n");}},Err(_)=>serial(b"Invalid or unsupported MBR\n")}}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
  103=>exceptions::probe_guard(),
  117=>exceptions::probe_opcode(),
+ 116=>exceptions::targets(),
+ 119=>exceptions::probe_write(),
+ 120=>exceptions::probe_execute(true),
+ 121=>exceptions::probe_execute(false),
  113=>halt(),
  _=>unsafe{hal_cpu_relax()},
  }

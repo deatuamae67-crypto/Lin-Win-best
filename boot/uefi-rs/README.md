@@ -2,7 +2,7 @@
 
 This target boots the Rust Executive and freestanding C++ HAL directly from
 a FAT image. ReactOS media are built and tested separately. Each test boot
-requires nine interactive replies followed by one deliberate processor fault.
+requires the interactive replies below followed by one deliberate processor fault.
 
 ## Reproduce the test on Linux
 
@@ -35,6 +35,9 @@ copy and an ephemeral disk overlay. Networking is disabled.
 | `b` | Allocate a frame and report its physical address and remaining free count |
 | `f` | Release the most recently held frame and report the restored count |
 | `v` | GOP resolution and stride, or zeros with no display controller |
+| `t` | Read the exact write target and both addresses of the test data frame |
+| `w` | Attempt to write the same byte to read-only monitor code and halt |
+| `x` / `y` | Attempt instruction fetch through the high / identity data alias and halt |
 | `g` | Read the lower supervisor stack guard, report vector 14 and halt |
 | `u` | Execute UD2, report vector 6 and halt |
 
@@ -60,17 +63,30 @@ uses separate physical frames from this same pool.
 ## Stack and paging transition
 
 The initial x64 monitor requires NX and four-level paging, with PCID and
-LA57 off and an unused PML4 slot 256. It reserves 28 physical frames after
-firmware exit. Four provide a new root, PDPT, directory and leaf table.
+LA57 off and an unused PML4 slot 256. It reserves 29 physical frames plus the pages for the rebuilt low
+identity map after firmware exit. Four provide a new root, PDPT, directory and leaf table.
 Sixteen hold a 64 KiB supervisor-only writable stack with NX and one absent
 page at each end. Two groups of four frames back the 16 KiB emergency stacks
-with absent guard pages between and around them. The continuation checks its CR3, stack pointer, guard
+with absent guard pages between and around them. One frame backs the data
+alias probe. The continuation checks its CR3, stack pointer, guard
 entries and both boundary mappings before starting the monitor.
 
-The old identity mappings remain in the copied root. Firmware subtrees,
-the loader's original stack containing the handoff and lower aliases of the
-new pages remain reserved. NX on the new virtual stack does not establish
-system-wide W^X.
+## Supervisor write and execute protection
+
+The monitor reads the EFI loaded-image protocol before exiting firmware
+services. Its pinned PE32+ build has one page-aligned executable section.
+Malformed, overlapping, writable code sections and ambiguous entry points
+stop the handoff. This parser is specific to the monitor's own image.
+
+The new root imports no upper-half firmware mappings. A bounded walk copies
+the lower identity map into private tables, rejecting other aliases and
+any missing executable page. It splits 1 GiB and 2 MiB leaves around the
+code, preserves effective restrictions and leaf cache attributes, then makes
+code read-only and all other leaves NX. The CPU flushes global translations,
+loads CR3 and sets CR0.WP. A maximum of 4096 low-map tables is supported.
+The monitor fails closed on unsupported layouts. This covers the bootstrap
+CPU after the handoff. It does not isolate DMA, other CPUs or future processes.
+
 ## Terminal exception diagnostics
 
 After switching stacks, the bootstrap CPU permanently reserves one more
@@ -82,14 +98,33 @@ address and flags on COM1. Only a page fault gives CR2 diagnostic meaning.
 The monitor has a single bootstrap task. It does not resume a faulting
 instruction, handle IRQs or save a resumable SIMD context.
 
-The two VGA guests issue `g` and the headless guest issues `u` after the
-other replies. The guest checks the exact faulting instruction, CS and
-stack bounds. The host checks the vector, task, error, flags, saved RSP,
-exact frame position and page fault address. An unexpected trap produces
-`ERROR exception` and fails the run. Both commands deliberately halt the
-guest. Double-fault delivery has not been exercised.
+Each boot checks writes and reads through opposite addresses of the same
+data frame before reporting the targets. The guest and host check each
+terminal trap against the expected vector, error and saved context.
+Unexpected faults, including execution of the fallback UD2 in a data
+page, are rejected. The guest deliberately halts. Double faults were
+not injected.
 
 ## Evidence and limits
+
+Two clean builds of `eec16c9` produced the same EFI SHA-256
+`82689f29e90c234ff23ad21f24e77eb7169657285de3c49d543aeaca42fab0a2`.
+All 92 Rust tests passed per profile, 10 host tests passed, and the C ABI
+check compiled. All six QEMU/OVMF guests completed their dialogues.
+
+| RAM / display | Last command | Vector | Error | Observed address (CR2) |
+| --- | --- | ---: | ---: | ---: |
+| 256 MiB VGA | `g` | 14 | 0 | 18446603336221196288 |
+| 512 MiB headless | `u` | 6 | synthetic 0 | N/A |
+| 1024 MiB VGA | `g` | 14 | 0 | 18446603336221196288 |
+| 256 MiB headless | `w` | 14 | 3 | 242979382 |
+| 512 MiB VGA | `x` | 14 | 17 | 18446603336221310976 |
+| 512 MiB VGA | `y` | 14 | 17 | 1163264 |
+
+The last three instruction pointers matched their reported targets. The
+test reads the actual addresses each boot to accommodate relocation.
+
+### Earlier exception baseline
 
 Two builds of `0277811` produced the same EFI SHA-256
 `f7df798aa1c8809f6b57d4a00140e4812f59991d9cfee7888f65a88e5f1a7152`.

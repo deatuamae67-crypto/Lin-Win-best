@@ -70,6 +70,30 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             smoke.check_exception(reply(), b"u")
 
+    def test_permission_faults_are_bound_to_actual_targets(self):
+        base = 0xffff800000000000
+        def addresses(code=0x451122, high=base+28*4096, low=0x11c000):
+            return f"Protection targets: write={code} high={high} low={low}".encode()
+
+        targets = smoke.check_targets(addresses())
+        for invalid in [addresses(0), addresses(low=1), addresses(low=0x451000),
+                        addresses(high=base+27*4096), addresses(low=0x11c001)]:
+            with self.assertRaises(RuntimeError):
+                smoke.check_targets(invalid)
+        for command, addr in targets.items():
+            code = 3 if command == b"w" else 17
+            good = (f"Probe fault vector=14 code={code} task=1 rip={addr} cr2={addr} "
+                    f"rsp={base+8192} ist={base+22*4096-176} flags=2")
+            smoke.check_exception(good.encode(), command, targets)
+            for field, wrong in [(f"code={code}", "code=0"), ("vector=14", "vector=6"),
+                                 (f"rip={addr}", "rip=1"), (f"cr2={addr}", "cr2=1")]:
+                with self.assertRaises(RuntimeError):
+                    smoke.check_exception(good.replace(field, wrong).encode(), command, targets)
+            with self.assertRaises(RuntimeError):
+                smoke.check_exception(good.encode(), command)
+            with self.assertRaises(RuntimeError):
+                smoke.check_exception(good.encode(), b"x" if command != b"x" else b"y", targets)
+
     def test_persistent_frame_round_trip(self):
         replies = {"m": "Free pages: 4097", "b": "Allocated frame: 1048576 free=4096",
                    "f": "Released frame: 1048576 free=4097"}

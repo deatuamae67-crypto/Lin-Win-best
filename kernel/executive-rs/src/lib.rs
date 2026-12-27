@@ -66,6 +66,7 @@ pub mod boot;
 pub mod pmm;
 pub mod frames;
 pub mod stack_map;
+pub mod wx;
 pub mod paging;
 pub mod vfs;
 pub mod sched;
