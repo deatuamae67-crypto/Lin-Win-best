@@ -1,5 +1,8 @@
 #![no_std]
 #![no_main]
+mod clock;
+mod preempt;
+mod user;
 mod exceptions;
 mod protect;
 mod stack;
@@ -435,12 +438,15 @@ fn monitor(
     root: u64,
     sp: u64,
     probe_alias: u64,
+    text: linwin_executive::wx::Text,
 ) -> ! {
     use linwin_executive::{memfs::MemFs, sched::RoundRobin, vfs::NeutralFs, Mailbox, Message};
     // SAFETY: single-CPU entry from the validated private stack with IF clear.
     unsafe { exceptions::install(pool) }
     // SAFETY: this exclusive frame has both mappings for the lifetime of the monitor.
     unsafe { exceptions::verify_alias(probe_alias) }
+    // SAFETY: bootstrap CPU, private IDT and IRQ0 gate installed, IF clear.
+    unsafe { clock::init() }
     let mut held = [0u64; 16];
     let mut depth = 0usize;
     let mut fs = MemFs::<4, 256>::new();
@@ -451,7 +457,7 @@ fn monitor(
     }
     let mut scheduler = RoundRobin::<4>::new();
     if scheduler.add(1).is_ok() && scheduler.next() == Some(1) {
-        exceptions::bootstrap_task(1);
+        exceptions::select_task(1);
         serial(b"INFO scheduler selection initialized\n");
     }
     let mut ipc = Mailbox::<4>::new();
@@ -474,7 +480,7 @@ fn monitor(
     loop {
         let key = unsafe { hal_serial_read_byte() };
         match key {
- 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | q halt\n"),
+ 63=>serial(b"? help | m memory | l boot log | s scheduler | b allocate | f release | r stack | a ACPI | v video | p PCI inventory | d disk probe | g guard fault (halts) | u invalid opcode (halts) | t permissions | w write code (halts) | x high NX (halts) | y low NX (halts) | i TX clock | j RX wait | h heap | k preemption test | z user task | q halt\n"),
  109=>{serial(b"Free pages: ");decimal(pool.available() as u64);serial(b"\n");},
  114=>{serial(b"Private CR3: ");decimal(root);serial(b" stack entry=");decimal(sp);serial(b"\n");},
  98 => {
@@ -518,6 +524,10 @@ fn monitor(
  100=>{let mut sector=[0u8;512];let status=unsafe{hal_ata_read_sector(0,sector.as_mut_ptr())};if status==0{serial(b"ATA sector 0 read; boot signature: ");hex(u16::from_le_bytes([sector[510],sector[511]]) as u32);serial(b"\n");match linwin_executive::partition::mbr(&sector){Ok(parts)=>{for part in parts.iter().flatten(){serial(b"Partition type=");hex(part.kind as u32);serial(b" first=");decimal(part.first as u64);serial(b" sectors=");decimal(part.sectors as u64);serial(b"\n");}},Err(_)=>serial(b"Invalid or unsupported MBR\n")}}else{serial(b"ATA probe error: ");decimal(status as u64);serial(b"\n");}},
  103=>exceptions::probe_guard(),
  117=>exceptions::probe_opcode(),
+ 107=>preempt::exercise(),
+ 122=>user::exercise(pool,text),
+ 105=>clock::sample(false),
+ 106=>clock::sample(true),
  116=>exceptions::targets(),
  119=>exceptions::probe_write(),
  120=>exceptions::probe_execute(true),

@@ -74,6 +74,7 @@ pub mod drivers;
 
 pub mod executable;
 pub mod user_memory;
+pub mod user_task;
 pub mod ramdisk;
 
 pub mod memfs;
