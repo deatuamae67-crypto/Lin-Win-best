@@ -16,6 +16,7 @@ struct Context<'a> {
     acpi: Option<&'a AcpiInfo>,
     pool: Frames<'a, 256>,
     layout: StackLayout,
+    text: linwin_executive::wx::Text,
 }
 
 fn stop(reason: &[u8]) -> ! {
@@ -124,6 +125,7 @@ pub unsafe fn enter<'a>(
         acpi,
         pool,
         layout,
+        text,
     };
     // SAFETY: the new root preserves the current instruction stream and
     // the old stack holding context. The new aligned RSP points just above
@@ -187,6 +189,7 @@ extern "efiapi" fn start(context: &mut Context<'_>) -> ! {
         &mut context.pool,
         root,
         sp,
-        layout.physical(FRAME_COUNT - 1),
+        layout.probe_alias(),
+        context.text,
     )
 }

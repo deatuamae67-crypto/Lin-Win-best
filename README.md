@@ -43,6 +43,6 @@ Upstream components retain their respective licenses. Inclusion of a reference o
 
 ## Neutral executive development
 
-See [architecture and milestones](docs/executive-architecture.md). The independent [Rust executive prototype](kernel/executive-rs/) implements bounded handle tables and message queues; it is not yet connected to the ReactOS boot path.
+See [architecture and milestones](docs/executive-architecture.md). The independent [Rust executive prototype](kernel/executive-rs/) uses a private address space, guarded kernel stacks, timer-driven preemption and bounded messaging between fixed user-mode tasks. It runs separately from the ReactOS desktop.
 
-The [independent x64 EFI monitor](boot/uefi-rs/) boots under QEMU/OVMF and exercises the C++ HAL, memory map, RAM filesystem, scheduler selection and IPC. The [UEFI workflow](.github/workflows/executive-uefi.yml) checks live responses on three VM configurations.
+The [x64 EFI monitor](boot/uefi-rs/) includes an interactive PS/2 console, a RAM filesystem and the C++ HAL. The [UEFI workflow](.github/workflows/executive-uefi.yml) builds `linwin-executive-x64.iso` and exports the ISO with its checksum after six VirtIO boots and two CD-only boots under QEMU/OVMF. This experimental monitor has no desktop or general application loader. The LiveCD tags above cover the separate NT-compatible images.

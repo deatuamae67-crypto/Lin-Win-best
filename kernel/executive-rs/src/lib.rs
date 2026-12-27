@@ -55,6 +55,10 @@ impl<const N:usize> Mailbox<N>{
   m.payload[m.length as usize..].fill(0);
   let tail=(self.head+self.len)%N;self.items[tail]=m;self.len+=1;Ok(())
  }
+ pub fn front(&self)->Result<&Message,Error>{
+  if self.len==0{return Err(Error::Empty)}
+  Ok(&self.items[self.head])
+ }
  pub fn receive(&mut self)->Result<Message,Error>{
   if self.len==0{return Err(Error::Empty)}
   let m=self.items[self.head];self.items[self.head]=BLANK;self.head=(self.head+1)%N;self.len-=1;Ok(m)
@@ -74,6 +78,8 @@ pub mod drivers;
 
 pub mod executable;
 pub mod user_memory;
+pub mod user_task;
+pub mod channel;
 pub mod ramdisk;
 
 pub mod memfs;
