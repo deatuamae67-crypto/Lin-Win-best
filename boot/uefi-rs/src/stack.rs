@@ -187,6 +187,6 @@ extern "efiapi" fn start(context: &mut Context<'_>) -> ! {
         &mut context.pool,
         root,
         sp,
-        layout.physical(FRAME_COUNT - 1),
+        layout.probe_alias(),
     )
 }
