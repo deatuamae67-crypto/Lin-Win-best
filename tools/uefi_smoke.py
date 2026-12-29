@@ -19,6 +19,7 @@ START = (
     rb"INFO private CR3 and guarded NX stack active",
     rb"INFO supervisor W\^X and CR0.WP active",
     rb"INFO GDT TSS and exception gates active",
+    rb"INFO PIT IRQ0 active at 100 Hz",
     rb"INFO RAM filesystem initialized",
     rb"INFO scheduler selection initialized",
     rb"INFO IPC initialized",
@@ -36,6 +37,8 @@ DIALOG = (
     (b"r", rb"Private CR3: [0-9]+ stack entry=[0-9]+"),
     (b"b", rb"Allocated frame: [1-9][0-9]* free=[0-9]+"),
     (b"f", rb"Released frame: [1-9][0-9]* free=[1-9][0-9]*"),
+    (b"i", rb"UART TX start=([0-9]+) end=([0-9]+) ready"),
+    (b"j", rb"UART RX start=([0-9]+) end=([0-9]+) timeout"),
     (b"t", TARGETS),
     (b"v", rb"GOP: ([0-9]+)x([0-9]+) stride=([0-9]+)"),
 )
@@ -91,6 +94,23 @@ def check_stack(reply):
         raise RuntimeError("Kernel stack or page table register outside reserved range")
 
 
+def check_clock(replies):
+    # Send no other input while the guest samples RX. A spin budget being
+    # exhausted without any IRQs is a separate failure, never a clock tick.
+    def sample(key):
+        pattern = dict(DIALOG)[key.encode()]
+        match = re.fullmatch(pattern, replies[key].encode())
+        if not match:
+            raise RuntimeError("Missing or incorrect UART deadline result")
+        return tuple(map(int, match.groups()))
+
+    tx, sent = sample("i")
+    rx, expired = sample("j")
+    if not (3 <= tx <= sent <= rx < expired < 1 << 64
+            and sent - tx < 3 and expired - rx >= 3):
+        raise RuntimeError("Non-monotonic interrupt counter or early timeout")
+
+
 def check_targets(reply):
     match = re.fullmatch(TARGETS, reply)
     if not match:
@@ -113,7 +133,7 @@ def check_exception(reply, command, targets=None):
     if (vector != (6 if command == b"u" else 14)
             or not base + 4096 <= rsp < base + 17 * 4096
             or ist != base + 22 * 4096 - 22 * 8
-            or flags & 0x202 != 0x002):
+            or flags & 0x202 != 0x202):
         raise RuntimeError("Incorrect exception vector, flags or saved context")
     if command in (b"g", b"u"):
         # CR2 is unspecified for invalid opcodes.
@@ -179,6 +199,7 @@ def interact(vm, serial, headless, timeout=90, *, fault=b"g"):
             check_line(reply, pattern, headless)
             replies[command.decode()] = reply.decode()
         check_stack(replies["r"])
+        check_clock(replies)
         check_frames(replies)
         if pending or selector.select(0):
             raise RuntimeError("Unsolicited output before fault probe")

@@ -1,4 +1,4 @@
-//! Terminal processor exceptions on the bootstrap CPU. No IRQs or recovery yet.
+//! Terminal processor exceptions on the bootstrap CPU. IRQ0 is handled separately.
 use super::{decimal, halt, serial};
 use core::{
     arch::{asm, global_asm},
@@ -259,7 +259,7 @@ pub unsafe fn install(pool: &mut Frames<'_, 256>) {
         stop();
     }
     // A single reserved page holds the 5 descriptors, the 104-byte TSS and
-    // 32 interrupt gates. The hardware sets the busy bit in the GDT.
+    // 48 IDT slots. The hardware sets the busy bit in the GDT.
     let gdt_base = frame;
     let tss = frame + 64;
     let idt = frame + 256;
@@ -288,13 +288,14 @@ pub unsafe fn install(pool: &mut Frames<'_, 256>) {
                 idt_gate::interrupt(entries + v * 16, 8, ist, false).unwrap_or_else(|_| stop());
             ptr::write((idt + v * 16) as *mut [u8; 16], gate);
         }
+        super::clock::gates(idt);
     }
     let gdtr = TablePointer {
         limit: 39,
         base: gdt_base,
     };
     let idtr = TablePointer {
-        limit: 32 * 16 - 1,
+        limit: 48 * 16 - 1,
         base: idt,
     };
     let cs: u16;
